@@ -38,6 +38,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { Progress } from "@/components/ui/progress";
 
 const BUTTON_ACTIONS: ButtonAction[] = [
   "none",
@@ -62,6 +63,16 @@ function App() {
       setDraftSettings(runtime.settings);
     }
   }, [runtime.settings]);
+
+  useEffect(() => {
+    if (!draftSettings) return;
+    document.documentElement.dataset.theme = draftSettings.theme;
+    if (draftSettings.theme.toLowerCase().includes("dark")) {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  }, [draftSettings]);
 
   useEffect(() => {
     void api.listSerialPorts().then(setSerialPorts).catch(() => setSerialPorts([]));
@@ -221,6 +232,28 @@ function App() {
           </CardContent>
         </Card>
 
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Button Indicators</CardTitle>
+            <CardDescription>
+              Live pressed-state from hardware buttons.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            {Array.from({ length: 8 }, (_, idx) => {
+              const mapping = draftSettings.buttonMappings.find(
+                (entry) => entry.buttonIndex === idx,
+              );
+              const pressed = runtime.status?.buttonStates[idx] ?? false;
+              return (
+                <Badge key={idx} variant={pressed ? "default" : "outline"}>
+                  B{idx + 1}: {mapping?.action ?? "none"}
+                </Badge>
+              );
+            })}
+          </CardContent>
+        </Card>
+
         {runtime.error ? (
           <Alert variant="destructive">
             <AlertTitle>Runtime Error</AlertTitle>
@@ -262,6 +295,7 @@ function App() {
                             void onSliderChange(channelIndex, value[0] ?? 0)
                           }
                         />
+                        <Progress value={(channel?.smoothedLevel ?? 0) * 100} />
                       </div>
 
                       <div className="flex items-center justify-between">
@@ -559,17 +593,92 @@ function App() {
                       }}
                     />
                   </div>
+                  <SettingToggle
+                    label="Overlay enabled"
+                    checked={draftSettings.overlay.enabled}
+                    onChange={(checked) =>
+                      void updateSettings((current) => ({
+                        ...current,
+                        overlay: {
+                          ...current.overlay,
+                          enabled: checked,
+                        },
+                      }))
+                    }
+                  />
                   <div className="space-y-1">
-                    <Label>Theme</Label>
+                    <Label>Overlay timeout (seconds)</Label>
                     <Input
-                      value={draftSettings.theme}
-                      onChange={(event) =>
+                      type="number"
+                      min={0}
+                      value={draftSettings.overlay.timeoutSeconds}
+                      onChange={(event) => {
+                        const value = Number(event.currentTarget.value);
                         void updateSettings((current) => ({
                           ...current,
-                          theme: event.currentTarget.value,
+                          overlay: {
+                            ...current.overlay,
+                            timeoutSeconds: Number.isNaN(value)
+                              ? current.overlay.timeoutSeconds
+                              : value,
+                          },
+                        }));
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Overlay opacity</Label>
+                    <Input
+                      type="number"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={draftSettings.overlay.opacity}
+                      onChange={(event) => {
+                        const value = Number(event.currentTarget.value);
+                        void updateSettings((current) => ({
+                          ...current,
+                          overlay: {
+                            ...current.overlay,
+                            opacity: Number.isNaN(value)
+                              ? current.overlay.opacity
+                              : value,
+                          },
+                        }));
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Theme</Label>
+                    <Select
+                      value={draftSettings.theme}
+                      onValueChange={(value) =>
+                        void updateSettings((current) => ({
+                          ...current,
+                          theme: value,
                         }))
                       }
-                    />
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[
+                          "sunset",
+                          "ocean",
+                          "nord",
+                          "forest",
+                          "light",
+                          "dark",
+                          "cyberpunk",
+                          "dracula",
+                        ].map((theme) => (
+                          <SelectItem key={theme} value={theme}>
+                            {theme}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </CardContent>
               </Card>
@@ -644,6 +753,28 @@ function App() {
                         }));
                       }}
                     />
+                    <Label>Button value mode</Label>
+                    <Select
+                      value={draftSettings.serial.buttonValueMode}
+                      onValueChange={(value) =>
+                        void updateSettings((current) => ({
+                          ...current,
+                          serial: {
+                            ...current.serial,
+                            buttonValueMode: value as AppSettings["serial"]["buttonValueMode"],
+                          },
+                        }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="auto">auto</SelectItem>
+                        <SelectItem value="legacy_binary">legacy_binary (0/1)</SelectItem>
+                        <SelectItem value="extended">extended (10000/10001)</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   <Separator />
@@ -678,6 +809,21 @@ function App() {
                         }));
                       }}
                     />
+                    <Label>Excluded from unmapped (one per line)</Label>
+                    <Textarea
+                      value={draftSettings.excludedFromUnmapped.join("\n")}
+                      rows={4}
+                      onChange={(event) => {
+                        const items = event.currentTarget.value
+                          .split("\n")
+                          .map((line) => line.trim())
+                          .filter(Boolean);
+                        void updateSettings((current) => ({
+                          ...current,
+                          excludedFromUnmapped: items,
+                        }));
+                      }}
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -692,6 +838,12 @@ function App() {
           </TabsContent>
         </Tabs>
       </div>
+      <OverlayPreview
+        enabled={draftSettings.overlay.enabled}
+        timeoutSeconds={draftSettings.overlay.timeoutSeconds}
+        opacity={draftSettings.overlay.opacity}
+        channels={channels}
+      />
     </main>
   );
 }
@@ -710,6 +862,56 @@ function SettingToggle({
       <Label>{label}</Label>
       <Switch checked={checked} onCheckedChange={onChange} />
     </div>
+  );
+}
+
+function OverlayPreview({
+  enabled,
+  timeoutSeconds,
+  opacity,
+  channels,
+}: {
+  enabled: boolean;
+  timeoutSeconds: number;
+  opacity: number;
+  channels: ChannelView[];
+}) {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) {
+      setVisible(false);
+      return;
+    }
+    setVisible(true);
+    if (timeoutSeconds <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => setVisible(false), timeoutSeconds * 1000);
+    return () => clearTimeout(timer);
+  }, [channels, enabled, timeoutSeconds]);
+
+  if (!enabled || !visible) {
+    return null;
+  }
+
+  return (
+    <aside
+      className="fixed bottom-6 right-6 z-50 rounded-xl border bg-card p-3 shadow-2xl"
+      style={{ opacity }}
+    >
+      <div className="space-y-1 text-xs">
+        {channels.slice(0, 8).map((channel) => (
+          <div key={channel.index} className="flex items-center gap-2">
+            <span className="w-10">CH{channel.index + 1}</span>
+            <Progress value={channel.level * 100} className="w-28" />
+            <span className="w-10 text-right">
+              {Math.round(channel.level * 100)}%
+            </span>
+          </div>
+        ))}
+      </div>
+    </aside>
   );
 }
 

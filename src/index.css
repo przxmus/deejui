@@ -77,6 +77,60 @@
     --sidebar-ring: oklch(0.556 0 0);
   }
 
+  [data-theme="ocean"] {
+    --primary: 199 89% 48%;
+    --ring: 199 89% 48%;
+    --accent: 195 80% 94%;
+    --accent-foreground: 210 29% 15%;
+  }
+
+  [data-theme="sunset"] {
+    --primary: 24.6 95% 53.1%;
+    --ring: 24.6 95% 53.1%;
+    --accent: 34 94% 91%;
+    --accent-foreground: 20 14% 15%;
+  }
+
+  [data-theme="nord"] {
+    --primary: 217 91% 60%;
+    --ring: 217 91% 60%;
+    --accent: 214 32% 91%;
+    --accent-foreground: 220 14% 20%;
+  }
+
+  [data-theme="forest"] {
+    --primary: 142 76% 36%;
+    --ring: 142 76% 36%;
+    --accent: 138 31% 92%;
+    --accent-foreground: 140 18% 19%;
+  }
+
+  [data-theme="cyberpunk"] {
+    --background: 240 18% 8%;
+    --foreground: 0 0% 100%;
+    --primary: 327 95% 53%;
+    --ring: 327 95% 53%;
+    --accent: 267 100% 64%;
+    --accent-foreground: 0 0% 100%;
+    --card: 240 15% 13%;
+    --card-foreground: 0 0% 100%;
+    --border: 258 84% 28%;
+    --input: 258 84% 28%;
+  }
+
+  [data-theme="dracula"] {
+    --background: 231 15% 18%;
+    --foreground: 60 30% 96%;
+    --primary: 326 100% 74%;
+    --ring: 326 100% 74%;
+    --accent: 265 89% 78%;
+    --accent-foreground: 220 17% 18%;
+    --card: 232 14% 23%;
+    --card-foreground: 60 30% 96%;
+    --border: 230 15% 30%;
+    --input: 230 15% 30%;
+  }
+
   * {
     @apply border-border outline-ring/50;
   }
