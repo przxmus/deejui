@@ -31,9 +31,6 @@ tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "time"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio-serial = "5"
-tokio-tungstenite = "0.28"
-futures-util = "0.3"
-url = "2"
 
 [dev-dependencies]
 tempfile = "3"
@@ -50,4 +47,3 @@ windows = { version = "0.61", features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ] }
-

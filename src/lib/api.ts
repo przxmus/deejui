@@ -31,14 +31,6 @@ export async function disconnectSerial(): Promise<void> {
   return invoke("cmd_disconnect_serial");
 }
 
-export async function connectWebSocket(): Promise<void> {
-  return invoke("cmd_connect_websocket");
-}
-
-export async function disconnectWebSocket(): Promise<void> {
-  return invoke("cmd_disconnect_websocket");
-}
-
 export async function switchProfile(profileName: string): Promise<void> {
   return invoke("cmd_switch_profile", { profileName });
 }

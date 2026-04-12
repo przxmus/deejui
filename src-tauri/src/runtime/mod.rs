@@ -13,13 +13,10 @@ use crate::audio::{mock::MockAudioBackend, service::AudioService as _};
 use crate::audio::windows_backend::WindowsAudioBackend;
 use crate::connection::events::{ConnectionKind, HardwareEvent};
 use crate::connection::serial_manager::{SerialConnectionConfig, SerialConnectionManager};
-use crate::connection::websocket_manager::{
-    OutboundMessage, WebSocketConnectionConfig, WebSocketConnectionManager,
-};
 use crate::domain::curves::{maybe_exponential, maybe_invert, smooth_step};
 use crate::domain::models::{
     AppSettings, AudioTargetKind, ButtonAction, ButtonMapping, ButtonValueMode, ChannelRuntimeState,
-    ConnectionMode, ProfileCollection,
+    ProfileCollection,
 };
 use crate::domain::profiles::ProfileManager;
 use crate::domain::protocol::{ParseOptions, SliderReading};
@@ -33,9 +30,8 @@ type PlatformBackend = MockAudioBackend;
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeStatusSnapshot {
-    pub mode: ConnectionMode,
     pub serial_connected: bool,
-    pub websocket_connected: bool,
+    pub serial_error: Option<String>,
     pub channels: Vec<ChannelView>,
     pub button_states: Vec<bool>,
 }
@@ -67,11 +63,10 @@ pub struct RuntimeState<R: Runtime> {
     channels: RwLock<Vec<ChannelRuntimeState>>,
     button_states: RwLock<Vec<bool>>,
     serial_manager: Mutex<SerialConnectionManager>,
-    websocket_manager: Mutex<WebSocketConnectionManager>,
     event_tx: broadcast::Sender<HardwareEvent>,
     audio_service: AudioService<PlatformBackend>,
     serial_connected: RwLock<bool>,
-    websocket_connected: RwLock<bool>,
+    serial_error: RwLock<Option<String>>,
 }
 
 impl<R: Runtime> RuntimeState<R> {
@@ -96,11 +91,10 @@ impl<R: Runtime> RuntimeState<R> {
             channels: RwLock::new(Vec::new()),
             button_states: RwLock::new(Vec::new()),
             serial_manager: Mutex::new(SerialConnectionManager::new(event_tx.clone())),
-            websocket_manager: Mutex::new(WebSocketConnectionManager::new(event_tx.clone())),
             event_tx,
             audio_service: AudioService::new(backend),
             serial_connected: RwLock::new(false),
-            websocket_connected: RwLock::new(false),
+            serial_error: RwLock::new(None),
         })
     }
 
@@ -126,9 +120,8 @@ impl<R: Runtime> RuntimeState<R> {
     }
 
     pub async fn status_snapshot(&self) -> RuntimeStatusSnapshot {
-        let mode = self.settings.read().await.connection_mode;
         let serial_connected = *self.serial_connected.read().await;
-        let websocket_connected = *self.websocket_connected.read().await;
+        let serial_error = self.serial_error.read().await.clone();
         let channels = self
             .channels
             .read()
@@ -144,15 +137,16 @@ impl<R: Runtime> RuntimeState<R> {
             .collect::<Vec<_>>();
         let button_states = self.button_states.read().await.clone();
         RuntimeStatusSnapshot {
-            mode,
             serial_connected,
-            websocket_connected,
+            serial_error,
             channels,
             button_states,
         }
     }
 
     pub async fn save_settings(&self, settings: AppSettings) -> Result<(), String> {
+        let mut settings = settings;
+        settings.sanitize_serial_only();
         {
             let mut guard = self.settings.write().await;
             *guard = settings.clone();
@@ -254,44 +248,16 @@ impl<R: Runtime> RuntimeState<R> {
             reconnect_delay: std::time::Duration::from_millis(1_000),
             parse_options,
         };
+        *self.serial_error.write().await = None;
         self.serial_manager.lock().await.start(config);
+        self.emit_runtime_update().await;
         Ok(())
     }
 
     pub async fn disconnect_serial(&self) {
         self.serial_manager.lock().await.stop();
         *self.serial_connected.write().await = false;
-        self.emit_runtime_update().await;
-    }
-
-    pub async fn connect_websocket(&self) -> Result<(), String> {
-        let settings = self.settings.read().await.clone();
-        let config = WebSocketConnectionConfig {
-            host: settings.websocket.host.clone(),
-            port: settings.websocket.port,
-            reconnect: settings.websocket.reconnect,
-            reconnect_delay: std::time::Duration::from_millis(1_500),
-        };
-        let mut manager = self.websocket_manager.lock().await;
-        manager.start(config);
-
-        let names = settings
-            .slider_targets
-            .iter()
-            .enumerate()
-            .map(|(idx, _)| format!("CH{}", idx + 1))
-            .collect::<Vec<_>>();
-        let _ = manager.send(OutboundMessage::Config {
-            names,
-            screensaver_timeout_seconds: settings.websocket.screensaver_timeout_seconds,
-            encoder_sensitivity: settings.websocket.encoder_sensitivity,
-        });
-        Ok(())
-    }
-
-    pub async fn disconnect_websocket(&self) {
-        self.websocket_manager.lock().await.stop();
-        *self.websocket_connected.write().await = false;
+        *self.serial_error.write().await = None;
         self.emit_runtime_update().await;
     }
 
@@ -369,34 +335,18 @@ impl<R: Runtime> RuntimeState<R> {
         match event {
             HardwareEvent::Connected(ConnectionKind::Serial) => {
                 *self.serial_connected.write().await = true;
+                *self.serial_error.write().await = None;
             }
-            HardwareEvent::Connected(ConnectionKind::WebSocket) => {
-                *self.websocket_connected.write().await = true;
-            }
-            HardwareEvent::Disconnected(ConnectionKind::Serial, _) => {
+            HardwareEvent::Disconnected(ConnectionKind::Serial, reason) => {
                 *self.serial_connected.write().await = false;
-            }
-            HardwareEvent::Disconnected(ConnectionKind::WebSocket, _) => {
-                *self.websocket_connected.write().await = false;
+                *self.serial_error.write().await = Some(reason);
             }
             HardwareEvent::Frame(frame) => {
                 let _ = self.apply_frame(frame).await;
             }
-            HardwareEvent::WebSocketUpdate(update) => {
-                let frame = crate::domain::protocol::ParsedFrame {
-                    sliders: update
-                        .volumes
-                        .into_iter()
-                        .map(|value| SliderReading::Level {
-                            normalized: (value as f32 / 100.0).clamp(0.0, 1.0),
-                            raw: (value as f32 / 100.0).clamp(0.0, 1.0),
-                        })
-                        .collect::<Vec<_>>(),
-                    buttons: Vec::new(),
-                };
-                let _ = self.apply_frame(frame).await;
+            HardwareEvent::ProtocolError(reason) => {
+                *self.serial_error.write().await = Some(reason);
             }
-            HardwareEvent::ProtocolError(_) => {}
         }
 
         self.emit_runtime_update().await;

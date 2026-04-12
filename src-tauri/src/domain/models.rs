@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionMode {
     Serial,
+    #[serde(alias = "web_socket")]
     WebSocket,
 }
 
@@ -148,28 +149,6 @@ impl Default for SerialSettings {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WebSocketSettings {
-    pub host: String,
-    pub port: u16,
-    pub screensaver_timeout_seconds: u16,
-    pub encoder_sensitivity: u8,
-    pub reconnect: bool,
-}
-
-impl Default for WebSocketSettings {
-    fn default() -> Self {
-        Self {
-            host: "192.168.1.100".to_string(),
-            port: 8_765,
-            screensaver_timeout_seconds: 300,
-            encoder_sensitivity: 4,
-            reconnect: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub slider_targets: Vec<Vec<AudioTarget>>,
     pub input_modes: Vec<bool>,
@@ -187,7 +166,6 @@ pub struct AppSettings {
     pub overlay: OverlaySettings,
     pub connection_mode: ConnectionMode,
     pub serial: SerialSettings,
-    pub websocket: WebSocketSettings,
 }
 
 impl Default for AppSettings {
@@ -207,14 +185,20 @@ impl Default for AppSettings {
             exponential_volume_factor: 2.0,
             invert_sliders: false,
             show_vu_meters: true,
-            theme: "sunset".to_string(),
+            theme: "dark".to_string(),
             start_on_boot: true,
             start_hidden_on_boot: false,
             overlay: OverlaySettings::default(),
             connection_mode: ConnectionMode::Serial,
             serial: SerialSettings::default(),
-            websocket: WebSocketSettings::default(),
         }
+    }
+}
+
+impl AppSettings {
+    pub fn sanitize_serial_only(&mut self) {
+        self.connection_mode = ConnectionMode::Serial;
+        self.theme = "dark".to_string();
     }
 }
 

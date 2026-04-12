@@ -1,5 +1,3 @@
-export type ConnectionMode = "serial" | "web_socket";
-
 export type NoiseReductionLevel = "low" | "default" | "high";
 
 export type ButtonValueMode = "auto" | "legacy_binary" | "extended";
@@ -53,14 +51,6 @@ export interface SerialSettings {
   reconnect: boolean;
 }
 
-export interface WebSocketSettings {
-  host: string;
-  port: number;
-  screensaverTimeoutSeconds: number;
-  encoderSensitivity: number;
-  reconnect: boolean;
-}
-
 export interface AppSettings {
   sliderTargets: AudioTarget[][];
   inputModes: boolean[];
@@ -76,9 +66,7 @@ export interface AppSettings {
   startOnBoot: boolean;
   startHiddenOnBoot: boolean;
   overlay: OverlaySettings;
-  connectionMode: ConnectionMode;
   serial: SerialSettings;
-  websocket: WebSocketSettings;
 }
 
 export interface Profile {
@@ -102,9 +90,8 @@ export interface ChannelView {
 }
 
 export interface RuntimeStatusSnapshot {
-  mode: ConnectionMode;
   serialConnected: boolean;
-  websocketConnected: boolean;
+  serialError: string | null;
   channels: ChannelView[];
   buttonStates: boolean[];
 }

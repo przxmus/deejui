@@ -95,17 +95,6 @@ async fn cmd_disconnect_serial(state: tauri::State<'_, SharedAppState>) -> Resul
 }
 
 #[tauri::command]
-async fn cmd_connect_websocket(state: tauri::State<'_, SharedAppState>) -> Result<(), String> {
-    state.runtime.connect_websocket().await
-}
-
-#[tauri::command]
-async fn cmd_disconnect_websocket(state: tauri::State<'_, SharedAppState>) -> Result<(), String> {
-    state.runtime.disconnect_websocket().await;
-    Ok(())
-}
-
-#[tauri::command]
 async fn cmd_set_channel_mute(
     state: tauri::State<'_, SharedAppState>,
     channel_index: usize,
@@ -144,13 +133,15 @@ fn load_profile_manager(persistence: &AppPersistence) -> (ProfileManager, AppSet
     let loaded_profiles = persistence
         .load_profiles()
         .unwrap_or_else(|_| ProfileCollection::default());
-    let loaded_settings = persistence
+    let mut loaded_settings = persistence
         .load_settings()
         .unwrap_or_else(|_| AppSettings::default());
+    loaded_settings.sanitize_serial_only();
 
     let mut manager = ProfileManager::new(loaded_profiles);
     if let Some(profile) = manager.active_profile_mut() {
         profile.settings = loaded_settings.clone();
+        profile.settings.sanitize_serial_only();
     }
     (manager, loaded_settings)
 }
@@ -255,8 +246,6 @@ pub fn run() {
             cmd_list_serial_ports,
             cmd_connect_serial,
             cmd_disconnect_serial,
-            cmd_connect_websocket,
-            cmd_disconnect_websocket,
             cmd_set_channel_mute,
             cmd_set_channel_targets,
             cmd_apply_virtual_slider_values,
