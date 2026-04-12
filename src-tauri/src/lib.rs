@@ -2,51 +2,145 @@ pub mod audio;
 pub mod connection;
 pub mod domain;
 pub mod persistence;
+pub mod runtime;
 
-use std::sync::Mutex;
+use std::sync::Arc;
 
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
-use crate::domain::models::{AppSettings, ProfileCollection};
+use crate::domain::models::{AppSettings, AudioTarget, ProfileCollection};
 use crate::domain::profiles::ProfileManager;
 use crate::persistence::AppPersistence;
+use crate::runtime::{BootstrapState, RuntimeState, RuntimeStatusSnapshot};
 
-#[derive(Debug)]
-struct AppBootstrapState {
-    persistence: AppPersistence,
-    profile_manager: Mutex<ProfileManager>,
+type DesktopRuntimeState = RuntimeState<tauri::Wry>;
+
+struct SharedAppState {
+    runtime: Arc<DesktopRuntimeState>,
 }
 
 #[tauri::command]
-fn backend_health() -> String {
-    "ok".to_string()
+async fn cmd_bootstrap(state: tauri::State<'_, SharedAppState>) -> Result<BootstrapState, String> {
+    Ok(state.runtime.bootstrap_state().await)
 }
 
 #[tauri::command]
-fn get_bootstrap_snapshot(state: tauri::State<'_, AppBootstrapState>) -> Result<BootstrapSnapshot, String> {
-    let active_name = state
-        .profile_manager
-        .lock()
-        .map_err(|_| "profile manager lock poisoned".to_string())?
-        .collection()
-        .active_profile_name
-        .clone();
-
-    Ok(BootstrapSnapshot {
-        data_dir: state.persistence.root().display().to_string(),
-        active_profile: active_name,
-    })
+async fn cmd_status(state: tauri::State<'_, SharedAppState>) -> Result<RuntimeStatusSnapshot, String> {
+    Ok(state.runtime.status_snapshot().await)
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct BootstrapSnapshot {
-    data_dir: String,
-    active_profile: String,
+#[tauri::command]
+async fn cmd_save_settings(
+    state: tauri::State<'_, SharedAppState>,
+    settings: AppSettings,
+) -> Result<(), String> {
+    state.runtime.save_settings(settings).await
 }
 
-fn load_profile_manager(persistence: &AppPersistence) -> ProfileManager {
+#[tauri::command]
+async fn cmd_switch_profile(
+    state: tauri::State<'_, SharedAppState>,
+    profile_name: String,
+) -> Result<(), String> {
+    state.runtime.switch_profile(&profile_name).await
+}
+
+#[tauri::command]
+async fn cmd_create_profile(
+    state: tauri::State<'_, SharedAppState>,
+    profile_name: String,
+    copy_from_active: bool,
+) -> Result<(), String> {
+    state
+        .runtime
+        .create_profile(&profile_name, copy_from_active)
+        .await
+}
+
+#[tauri::command]
+async fn cmd_delete_profile(
+    state: tauri::State<'_, SharedAppState>,
+    profile_name: String,
+) -> Result<(), String> {
+    state.runtime.delete_profile(&profile_name).await
+}
+
+#[tauri::command]
+async fn cmd_rename_profile(
+    state: tauri::State<'_, SharedAppState>,
+    old_name: String,
+    new_name: String,
+) -> Result<(), String> {
+    state.runtime.rename_profile(&old_name, &new_name).await
+}
+
+#[tauri::command]
+async fn cmd_list_serial_ports(state: tauri::State<'_, SharedAppState>) -> Result<Vec<String>, String> {
+    state.runtime.list_serial_ports().await
+}
+
+#[tauri::command]
+async fn cmd_connect_serial(state: tauri::State<'_, SharedAppState>) -> Result<(), String> {
+    state.runtime.connect_serial().await
+}
+
+#[tauri::command]
+async fn cmd_disconnect_serial(state: tauri::State<'_, SharedAppState>) -> Result<(), String> {
+    state.runtime.disconnect_serial().await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn cmd_connect_websocket(state: tauri::State<'_, SharedAppState>) -> Result<(), String> {
+    state.runtime.connect_websocket().await
+}
+
+#[tauri::command]
+async fn cmd_disconnect_websocket(state: tauri::State<'_, SharedAppState>) -> Result<(), String> {
+    state.runtime.disconnect_websocket().await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn cmd_set_channel_mute(
+    state: tauri::State<'_, SharedAppState>,
+    channel_index: usize,
+    muted: bool,
+) -> Result<(), String> {
+    state.runtime.set_channel_mute(channel_index, muted).await
+}
+
+#[tauri::command]
+async fn cmd_set_channel_targets(
+    state: tauri::State<'_, SharedAppState>,
+    channel_index: usize,
+    targets: Vec<AudioTarget>,
+) -> Result<(), String> {
+    state
+        .runtime
+        .set_channel_targets(channel_index, targets)
+        .await
+}
+
+#[tauri::command]
+async fn cmd_apply_virtual_slider_values(
+    state: tauri::State<'_, SharedAppState>,
+    values: Vec<f32>,
+) -> Result<(), String> {
+    state.runtime.apply_virtual_slider_values(values).await
+}
+
+#[tauri::command]
+fn cmd_show_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    ensure_main_window(&app).map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+fn load_profile_manager(persistence: &AppPersistence) -> (ProfileManager, AppSettings) {
     let loaded_profiles = persistence
         .load_profiles()
         .unwrap_or_else(|_| ProfileCollection::default());
@@ -56,9 +150,55 @@ fn load_profile_manager(persistence: &AppPersistence) -> ProfileManager {
 
     let mut manager = ProfileManager::new(loaded_profiles);
     if let Some(profile) = manager.active_profile_mut() {
-        profile.settings = loaded_settings;
+        profile.settings = loaded_settings.clone();
     }
-    manager
+    (manager, loaded_settings)
+}
+
+fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("main") {
+        window.show()?;
+        window.set_focus()?;
+        return Ok(());
+    }
+
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("DeeJ UI")
+        .inner_size(1280.0, 840.0)
+        .min_inner_size(1000.0, 700.0)
+        .build()?;
+    Ok(())
+}
+
+fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let open_item = MenuItem::with_id(app, "open", "Open DeeJ UI", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
+
+    TrayIconBuilder::with_id("deejui-tray")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => {
+                let _ = ensure_main_window(app);
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button,
+                button_state,
+                ..
+            } = event
+            {
+                if button == MouseButton::Left && button_state == MouseButtonState::Up {
+                    let _ = ensure_main_window(&tray.app_handle());
+                }
+            }
+        })
+        .build(app)?;
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -76,19 +216,52 @@ pub fn run() {
             Some(vec!["--autostart"]),
         ))
         .setup(|app| {
+            let app_handle = app.handle();
             let data_dir = app
                 .path()
                 .app_data_dir()
                 .map_err(|err| anyhow::anyhow!("failed to resolve app data dir: {err}"))?;
             let persistence = AppPersistence::new(data_dir);
-            let profile_manager = load_profile_manager(&persistence);
-            app.manage(AppBootstrapState {
-                persistence,
-                profile_manager: Mutex::new(profile_manager),
+            let (profile_manager, settings) = load_profile_manager(&persistence);
+            let runtime = RuntimeState::new(app_handle.clone(), persistence, profile_manager, settings.clone());
+
+            runtime.start_event_loop();
+            let _ = runtime.sync_autostart(settings.start_on_boot);
+
+            let launched_from_autostart = std::env::args().any(|arg| arg == "--autostart");
+            tauri::async_runtime::block_on(runtime.apply_startup_visibility(launched_from_autostart));
+
+            app.manage(SharedAppState {
+                runtime: Arc::clone(&runtime),
             });
+
+            create_tray(&app_handle)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![backend_health, get_bootstrap_snapshot])
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.destroy();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            cmd_bootstrap,
+            cmd_status,
+            cmd_save_settings,
+            cmd_switch_profile,
+            cmd_create_profile,
+            cmd_delete_profile,
+            cmd_rename_profile,
+            cmd_list_serial_ports,
+            cmd_connect_serial,
+            cmd_disconnect_serial,
+            cmd_connect_websocket,
+            cmd_disconnect_websocket,
+            cmd_set_channel_mute,
+            cmd_set_channel_targets,
+            cmd_apply_virtual_slider_values,
+            cmd_show_main_window
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

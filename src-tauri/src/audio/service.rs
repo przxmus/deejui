@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use crate::audio::backend::{AudioBackend, AudioBackendResult};
 use crate::domain::models::{AudioTarget, AudioTargetKind, ButtonAction};
 
+#[derive(Debug)]
 pub struct AudioService<B: AudioBackend> {
     backend: B,
 }
