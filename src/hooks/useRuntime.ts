@@ -1,5 +1,5 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import * as api from "@/lib/api";
 import type {
@@ -29,15 +29,19 @@ export function useRuntimeModel(): RuntimeModel {
     null,
   );
   const [status, setStatus] = useState<RuntimeStatusSnapshot | null>(null);
+  const bootstrappedRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!bootstrappedRef.current) {
+        setLoading(true);
+      }
       const data = await api.bootstrap();
       setSettings(data.settings);
       setProfiles(data.profiles);
       setStatus(data.status);
       setError(null);
+      bootstrappedRef.current = true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
