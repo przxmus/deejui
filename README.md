@@ -6,7 +6,6 @@ Lekka aplikacja `Tauri + React + shadcn` inspirowana `deej` i funkcjonalnie mapo
 
 - Sterowanie audio kanałami przez:
   - `Serial` (Arduino / klasyczny `deej`)
-  - `WebSocket` (OledDeej)
 - Obsługa protokołów przycisków:
   - `10000/10001`
   - `0/1` (legacy)
@@ -18,7 +17,7 @@ Lekka aplikacja `Tauri + React + shadcn` inspirowana `deej` i funkcjonalnie mapo
   - proces zostaje w tray,
   - kliknięcie tray odtwarza okno.
 - Autostart systemowy (domyślnie `on`), start ukryty przy autostarcie (domyślnie `off`).
-- UI oparte o `shadcn` (mixer, profile, przyciski, ustawienia, preview overlay).
+- UI oparte o domyślny dark `shadcn/ui` (mixer, profile, przyciski, ustawienia, preview overlay).
 
 ## Uruchamianie
 
