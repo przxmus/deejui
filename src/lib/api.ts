@@ -1,0 +1,84 @@
+import { invoke } from "@tauri-apps/api/core";
+
+import type {
+  AppSettings,
+  AudioTarget,
+  BootstrapState,
+  RuntimeStatusSnapshot,
+} from "@/lib/types";
+
+export async function bootstrap(): Promise<BootstrapState> {
+  return invoke<BootstrapState>("cmd_bootstrap");
+}
+
+export async function getStatus(): Promise<RuntimeStatusSnapshot> {
+  return invoke<RuntimeStatusSnapshot>("cmd_status");
+}
+
+export async function saveSettings(settings: AppSettings): Promise<void> {
+  return invoke("cmd_save_settings", { settings });
+}
+
+export async function listSerialPorts(): Promise<string[]> {
+  return invoke<string[]>("cmd_list_serial_ports");
+}
+
+export async function connectSerial(): Promise<void> {
+  return invoke("cmd_connect_serial");
+}
+
+export async function disconnectSerial(): Promise<void> {
+  return invoke("cmd_disconnect_serial");
+}
+
+export async function connectWebSocket(): Promise<void> {
+  return invoke("cmd_connect_websocket");
+}
+
+export async function disconnectWebSocket(): Promise<void> {
+  return invoke("cmd_disconnect_websocket");
+}
+
+export async function switchProfile(profileName: string): Promise<void> {
+  return invoke("cmd_switch_profile", { profileName });
+}
+
+export async function createProfile(
+  profileName: string,
+  copyFromActive: boolean,
+): Promise<void> {
+  return invoke("cmd_create_profile", { profileName, copyFromActive });
+}
+
+export async function deleteProfile(profileName: string): Promise<void> {
+  return invoke("cmd_delete_profile", { profileName });
+}
+
+export async function renameProfile(
+  oldName: string,
+  newName: string,
+): Promise<void> {
+  return invoke("cmd_rename_profile", { oldName, newName });
+}
+
+export async function setChannelMute(
+  channelIndex: number,
+  muted: boolean,
+): Promise<void> {
+  return invoke("cmd_set_channel_mute", { channelIndex, muted });
+}
+
+export async function setChannelTargets(
+  channelIndex: number,
+  targets: AudioTarget[],
+): Promise<void> {
+  return invoke("cmd_set_channel_targets", { channelIndex, targets });
+}
+
+export async function applyVirtualSliderValues(values: number[]): Promise<void> {
+  return invoke("cmd_apply_virtual_slider_values", { values });
+}
+
+export async function showMainWindow(): Promise<void> {
+  return invoke("cmd_show_main_window");
+}
