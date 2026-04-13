@@ -173,7 +173,11 @@ impl<R: Runtime> RuntimeState<R> {
             .save_settings(&settings)
             .map_err(|err| err.to_string())?;
 
-        self.sync_autostart(settings.start_on_boot)?;
+        if let Err(err) = self.sync_autostart(settings.start_on_boot) {
+            // Autostart integration can fail on some Windows setups (missing startup link
+            // target, race during install/update). Settings persistence must still succeed.
+            tauri_plugin_log::log::warn!("autostart sync failed: {err}");
+        }
         self.emit_runtime_update().await;
         Ok(())
     }
