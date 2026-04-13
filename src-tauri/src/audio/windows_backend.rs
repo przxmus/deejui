@@ -88,11 +88,12 @@ impl WindowsAudioBackend {
         muted: bool,
     ) -> AudioBackendResult<()> {
         let endpoint = self.endpoint_volume_for_device(device)?;
+        let should_mute = should_mute(level, muted);
         unsafe {
             endpoint
-                .SetMute(muted, std::ptr::null())
+                .SetMute(should_mute, std::ptr::null())
                 .map_err(windows_error_to_backend)?;
-            if !muted {
+            if !should_mute {
                 endpoint
                     .SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), std::ptr::null())
                     .map_err(windows_error_to_backend)?;
@@ -132,11 +133,12 @@ impl WindowsAudioBackend {
         level: f32,
         muted: bool,
     ) -> AudioBackendResult<()> {
+        let should_mute = should_mute(level, muted);
         unsafe {
             simple
-                .SetMute(muted, std::ptr::null())
+                .SetMute(should_mute, std::ptr::null())
                 .map_err(windows_error_to_backend)?;
-            if !muted {
+            if !should_mute {
                 simple
                     .SetMasterVolume(level.clamp(0.0, 1.0), std::ptr::null())
                     .map_err(windows_error_to_backend)?;
@@ -474,6 +476,35 @@ fn process_name_matches(actual: &str, expected: &str) -> bool {
     actual.eq_ignore_ascii_case(expected) || actual.contains(expected) || expected.contains(actual)
 }
 
+#[cfg(all(test, windows))]
+mod tests {
+    use windows::Win32::Foundation::{E_FAIL, S_FALSE, S_OK};
+
+    use super::{is_system_sounds_session, should_mute};
+
+    #[test]
+    fn zero_level_is_mute_even_when_not_explicitly_muted() {
+        assert!(should_mute(0.0, false));
+    }
+
+    #[test]
+    fn non_zero_level_keeps_volume_unmuted_when_not_explicitly_muted() {
+        assert!(!should_mute(0.25, false));
+    }
+
+    #[test]
+    fn explicit_mute_stays_muted_regardless_of_level() {
+        assert!(should_mute(0.75, true));
+    }
+
+    #[test]
+    fn only_s_ok_marks_system_sounds_session() {
+        assert!(is_system_sounds_session(S_OK));
+        assert!(!is_system_sounds_session(S_FALSE));
+        assert!(!is_system_sounds_session(E_FAIL));
+    }
+}
+
 fn is_system_sounds_session(result: HRESULT) -> bool {
     result == S_OK
 }
@@ -481,6 +512,10 @@ fn is_system_sounds_session(result: HRESULT) -> bool {
 fn normalize_process_name(name: &str) -> String {
     let lowered = name.trim().to_ascii_lowercase();
     lowered.trim_end_matches(".exe").to_string()
+}
+
+fn should_mute(level: f32, muted: bool) -> bool {
+    muted || level <= 0.0
 }
 
 fn pwstr_to_string(value: PWSTR) -> AudioBackendResult<String> {
@@ -526,19 +561,5 @@ impl Drop for ComGuard {
         if self.should_uninitialize {
             unsafe { CoUninitialize() };
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use windows::Win32::Foundation::{E_FAIL, S_FALSE, S_OK};
-
-    use super::is_system_sounds_session;
-
-    #[test]
-    fn only_s_ok_marks_system_sounds_session() {
-        assert!(is_system_sounds_session(S_OK));
-        assert!(!is_system_sounds_session(S_FALSE));
-        assert!(!is_system_sounds_session(E_FAIL));
     }
 }
