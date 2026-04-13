@@ -181,7 +181,7 @@ impl Default for AppSettings {
                 "shellexperiencehost.exe".to_string(),
             ],
             disable_smoothing: false,
-            use_exponential_volume: false,
+            use_exponential_volume: true,
             exponential_volume_factor: 2.0,
             invert_sliders: false,
             show_vu_meters: true,
@@ -239,6 +239,7 @@ pub struct ChannelRuntimeState {
     pub smoothed_level: f32,
     pub is_muted: bool,
     pub is_inline_muted: bool,
+    pub noise_started_at_ms: Option<u64>,
 }
 
 impl ChannelRuntimeState {
@@ -249,6 +250,18 @@ impl ChannelRuntimeState {
             smoothed_level: 0.0,
             is_muted: false,
             is_inline_muted: false,
+            noise_started_at_ms: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppSettings;
+
+    #[test]
+    fn defaults_to_exponential_curve_enabled() {
+        let defaults = AppSettings::default();
+        assert!(defaults.use_exponential_volume);
     }
 }

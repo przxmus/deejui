@@ -4,12 +4,12 @@ pub mod domain;
 pub mod persistence;
 pub mod runtime;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
@@ -31,7 +31,9 @@ async fn cmd_bootstrap(state: tauri::State<'_, SharedAppState>) -> Result<Bootst
 }
 
 #[tauri::command]
-async fn cmd_status(state: tauri::State<'_, SharedAppState>) -> Result<RuntimeStatusSnapshot, String> {
+async fn cmd_status(
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<RuntimeStatusSnapshot, String> {
     Ok(state.runtime.status_snapshot().await)
 }
 
@@ -81,7 +83,9 @@ async fn cmd_rename_profile(
 }
 
 #[tauri::command]
-async fn cmd_list_serial_ports(state: tauri::State<'_, SharedAppState>) -> Result<Vec<String>, String> {
+async fn cmd_list_serial_ports(
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<Vec<String>, String> {
     state.runtime.list_serial_ports().await
 }
 
@@ -228,18 +232,34 @@ pub fn run() {
                 .map_err(|err| anyhow::anyhow!("failed to resolve app data dir: {err}"))?;
             let persistence = AppPersistence::new(data_dir);
             let (profile_manager, settings) = load_profile_manager(&persistence);
-            let runtime = RuntimeState::new(app_handle.clone(), persistence, profile_manager, settings.clone());
+            let runtime = RuntimeState::new(
+                app_handle.clone(),
+                persistence,
+                profile_manager,
+                settings.clone(),
+            );
 
             runtime.start_event_loop();
             let _ = runtime.sync_autostart(settings.start_on_boot);
 
             let launched_from_autostart = std::env::args().any(|arg| arg == "--autostart");
-            tauri::async_runtime::block_on(runtime.apply_startup_visibility(launched_from_autostart));
+            tauri::async_runtime::block_on(
+                runtime.apply_startup_visibility(launched_from_autostart),
+            );
 
             app.manage(SharedAppState {
                 runtime: Arc::clone(&runtime),
                 allow_exit: AtomicBool::new(false),
             });
+
+            if settings.serial.com_port.is_some() {
+                let runtime_for_connect = Arc::clone(&runtime);
+                tauri::async_runtime::spawn(async move {
+                    if let Err(err) = runtime_for_connect.connect_serial().await {
+                        tauri_plugin_log::log::warn!("initial serial auto-connect failed: {err}");
+                    }
+                });
+            }
 
             create_tray(&app_handle)?;
             Ok(())
