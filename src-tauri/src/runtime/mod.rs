@@ -4,6 +4,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::{broadcast, Mutex, RwLock};
+use tokio_serial::SerialPortBuilderExt;
 
 use crate::audio::backend::AudioBackend;
 use crate::audio::backend::AudioDevice;
@@ -247,31 +248,44 @@ impl<R: Runtime> RuntimeState<R> {
             .max(observed_slider_count);
         let available_ports = self.list_serial_ports().await?;
         let configured_port = settings.serial.com_port.clone();
+        let baud_rate = settings.serial.baud_rate;
 
-        let port_name = match configured_port {
-            Some(port) if available_ports.iter().any(|current| current == &port) => port,
-            Some(_) if available_ports.len() == 1 => available_ports[0].clone(),
-            Some(missing_port) => {
-                return Err(format!(
-                    "selected serial port `{missing_port}` is not available; detected ports: {}",
-                    if available_ports.is_empty() {
-                        "<none>".to_string()
-                    } else {
-                        available_ports.join(", ")
-                    }
-                ));
+        let mut candidates = Vec::new();
+        if let Some(port) = configured_port.clone() {
+            candidates.push(port);
+        }
+        for port in &available_ports {
+            if !candidates.iter().any(|candidate| candidate == port) {
+                candidates.push(port.clone());
             }
-            None if available_ports.len() == 1 => available_ports[0].clone(),
-            None => {
-                return Err(format!(
-                    "missing serial port; detected ports: {}",
-                    if available_ports.is_empty() {
-                        "<none>".to_string()
-                    } else {
-                        available_ports.join(", ")
-                    }
-                ));
+        }
+
+        if candidates.is_empty() {
+            return Err("no serial ports detected".to_string());
+        }
+
+        let mut chosen_port: Option<String> = None;
+        let mut probe_errors = Vec::new();
+
+        for candidate in &candidates {
+            let probe_result = tokio_serial::new(candidate, baud_rate).open_native_async();
+            match probe_result {
+                Ok(serial) => {
+                    drop(serial);
+                    chosen_port = Some(candidate.clone());
+                    break;
+                }
+                Err(err) => {
+                    probe_errors.push(format!("{candidate}: {err}"));
+                }
             }
+        }
+
+        let Some(port_name) = chosen_port else {
+            return Err(format!(
+                "unable to open any serial port (baud {baud_rate}). tried: {}",
+                probe_errors.join("; ")
+            ));
         };
 
         if settings.serial.com_port.as_ref() != Some(&port_name) {
@@ -290,7 +304,7 @@ impl<R: Runtime> RuntimeState<R> {
 
         let config = SerialConnectionConfig {
             port_name,
-            baud_rate: settings.serial.baud_rate,
+            baud_rate,
             reconnect: settings.serial.reconnect,
             reconnect_delay: std::time::Duration::from_millis(1_000),
             parse_options,
