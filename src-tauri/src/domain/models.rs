@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::domain::calibration::MixerCalibrationProfile;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionMode {
@@ -133,6 +135,8 @@ pub struct SerialSettings {
     pub noise_reduction: NoiseReductionLevel,
     pub button_value_mode: ButtonValueMode,
     pub reconnect: bool,
+    #[serde(default)]
+    pub mixer_calibration: Vec<Option<MixerCalibrationProfile>>,
 }
 
 impl Default for SerialSettings {
@@ -143,6 +147,7 @@ impl Default for SerialSettings {
             noise_reduction: NoiseReductionLevel::Default,
             button_value_mode: ButtonValueMode::Auto,
             reconnect: true,
+            mixer_calibration: Vec::new(),
         }
     }
 }
@@ -237,6 +242,7 @@ pub struct ChannelRuntimeState {
     pub index: usize,
     pub level: f32,
     pub smoothed_level: f32,
+    pub linear_level: f32,
     pub is_muted: bool,
     pub is_inline_muted: bool,
 }
@@ -247,6 +253,7 @@ impl ChannelRuntimeState {
             index,
             level: 0.0,
             smoothed_level: 0.0,
+            linear_level: 0.0,
             is_muted: false,
             is_inline_muted: false,
         }

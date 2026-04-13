@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -14,6 +14,7 @@ use crate::audio::windows_backend::WindowsAudioBackend;
 use crate::audio::{mock::MockAudioBackend, service::AudioService as _};
 use crate::connection::events::{ConnectionKind, HardwareEvent};
 use crate::connection::serial_manager::{SerialConnectionConfig, SerialConnectionManager};
+use crate::domain::calibration::{calibrate_mixer, map_with_calibration, MixerCalibrationResult};
 use crate::domain::curves::{maybe_exponential, maybe_invert};
 use crate::domain::models::{
     AppSettings, AudioTargetKind, ButtonValueMode, ChannelRuntimeState, ProfileCollection,
@@ -71,6 +72,30 @@ pub struct ProcessCatalogItem {
     pub icon_data_url: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MixerCalibrationStage {
+    Min,
+    Max,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixerCalibrationProgress {
+    pub channel_index: usize,
+    pub stage: MixerCalibrationStage,
+    pub min_samples: usize,
+    pub max_samples: usize,
+}
+
+#[derive(Debug)]
+struct MixerCalibrationSession {
+    channel_index: usize,
+    stage: MixerCalibrationStage,
+    min_samples: Vec<f32>,
+    max_samples: Vec<f32>,
+}
+
 #[derive(Debug)]
 pub struct RuntimeState<R: Runtime> {
     app: AppHandle<R>,
@@ -85,6 +110,7 @@ pub struct RuntimeState<R: Runtime> {
     serial_connected: RwLock<bool>,
     serial_error: RwLock<Option<String>>,
     last_frame_status_emit: Mutex<Option<Instant>>,
+    mixer_calibration_session: StdMutex<Option<MixerCalibrationSession>>,
 }
 
 impl<R: Runtime> RuntimeState<R> {
@@ -114,6 +140,7 @@ impl<R: Runtime> RuntimeState<R> {
             serial_connected: RwLock::new(false),
             serial_error: RwLock::new(None),
             last_frame_status_emit: Mutex::new(None),
+            mixer_calibration_session: StdMutex::new(None),
         })
     }
 
@@ -358,6 +385,92 @@ impl<R: Runtime> RuntimeState<R> {
         self.emit_runtime_update().await;
     }
 
+    pub async fn start_mixer_calibration(
+        &self,
+        channel_index: usize,
+    ) -> Result<MixerCalibrationProgress, String> {
+        if !*self.serial_connected.read().await {
+            return Err("serial connection is required for calibration".to_string());
+        }
+
+        let mut guard = self
+            .mixer_calibration_session
+            .lock()
+            .map_err(|_| "failed to lock calibration state".to_string())?;
+        *guard = Some(MixerCalibrationSession {
+            channel_index,
+            stage: MixerCalibrationStage::Min,
+            min_samples: Vec::new(),
+            max_samples: Vec::new(),
+        });
+        Ok(MixerCalibrationProgress {
+            channel_index,
+            stage: MixerCalibrationStage::Min,
+            min_samples: 0,
+            max_samples: 0,
+        })
+    }
+
+    pub fn advance_mixer_calibration_stage(&self) -> Result<MixerCalibrationProgress, String> {
+        let mut guard = self
+            .mixer_calibration_session
+            .lock()
+            .map_err(|_| "failed to lock calibration state".to_string())?;
+        let session = guard
+            .as_mut()
+            .ok_or_else(|| "no calibration session in progress".to_string())?;
+        if session.stage == MixerCalibrationStage::Max {
+            return Err("calibration is already in max-capture stage".to_string());
+        }
+
+        session.stage = MixerCalibrationStage::Max;
+        Ok(MixerCalibrationProgress {
+            channel_index: session.channel_index,
+            stage: session.stage,
+            min_samples: session.min_samples.len(),
+            max_samples: session.max_samples.len(),
+        })
+    }
+
+    pub fn cancel_mixer_calibration(&self) {
+        if let Ok(mut guard) = self.mixer_calibration_session.lock() {
+            *guard = None;
+        }
+    }
+
+    pub async fn complete_mixer_calibration(&self) -> Result<MixerCalibrationResult, String> {
+        let (channel_index, min_samples, max_samples) = {
+            let mut guard = self
+                .mixer_calibration_session
+                .lock()
+                .map_err(|_| "failed to lock calibration state".to_string())?;
+            let session = guard
+                .take()
+                .ok_or_else(|| "no calibration session in progress".to_string())?;
+            (
+                session.channel_index,
+                session.min_samples,
+                session.max_samples,
+            )
+        };
+
+        let result = calibrate_mixer(&min_samples, &max_samples).ok_or_else(|| {
+            "not enough stable data captured; keep dial still for both 5-second steps".to_string()
+        })?;
+
+        let mut settings = self.settings.read().await.clone();
+        if settings.serial.mixer_calibration.len() <= channel_index {
+            settings
+                .serial
+                .mixer_calibration
+                .resize(channel_index + 1, None);
+        }
+        settings.serial.mixer_calibration[channel_index] = Some(result.profile);
+        self.save_settings(settings).await?;
+
+        Ok(result)
+    }
+
     pub async fn set_channel_mute(&self, channel_index: usize, muted: bool) -> Result<(), String> {
         let settings = self.settings.read().await.clone();
         let mut channels = self.channels.write().await;
@@ -497,7 +610,17 @@ impl<R: Runtime> RuntimeState<R> {
                 }
                 SliderReading::Level { normalized, .. } => {
                     channel.is_inline_muted = false;
-                    let mut next_level = maybe_invert(*normalized, settings.invert_sliders);
+                    self.record_mixer_calibration_sample(idx, *normalized);
+
+                    let calibrated_level =
+                        if let Some(Some(profile)) = settings.serial.mixer_calibration.get(idx) {
+                            map_with_calibration(*normalized, profile, channel.linear_level)
+                        } else {
+                            normalized.clamp(0.0, 1.0)
+                        };
+                    channel.linear_level = calibrated_level;
+
+                    let mut next_level = maybe_invert(calibrated_level, settings.invert_sliders);
                     next_level = maybe_exponential(
                         next_level,
                         settings.use_exponential_volume,
@@ -528,6 +651,34 @@ impl<R: Runtime> RuntimeState<R> {
         }
 
         Ok(())
+    }
+
+    fn record_mixer_calibration_sample(&self, channel_index: usize, normalized: f32) {
+        let Ok(mut guard) = self.mixer_calibration_session.lock() else {
+            return;
+        };
+        let Some(session) = guard.as_mut() else {
+            return;
+        };
+        if session.channel_index != channel_index {
+            return;
+        }
+
+        let sample = normalized.clamp(0.0, 1.0);
+        match session.stage {
+            MixerCalibrationStage::Min => {
+                session.min_samples.push(sample);
+                if session.min_samples.len() > 2_000 {
+                    session.min_samples.drain(0..200);
+                }
+            }
+            MixerCalibrationStage::Max => {
+                session.max_samples.push(sample);
+                if session.max_samples.len() > 2_000 {
+                    session.max_samples.drain(0..200);
+                }
+            }
+        }
     }
 
     async fn emit_runtime_update(&self) {

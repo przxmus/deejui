@@ -13,10 +13,14 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
+use crate::domain::calibration::MixerCalibrationResult;
 use crate::domain::models::{AppSettings, AudioTarget, ProfileCollection};
 use crate::domain::profiles::ProfileManager;
 use crate::persistence::AppPersistence;
-use crate::runtime::{AudioTargetCatalog, BootstrapState, RuntimeState, RuntimeStatusSnapshot};
+use crate::runtime::{
+    AudioTargetCatalog, BootstrapState, MixerCalibrationProgress, RuntimeState,
+    RuntimeStatusSnapshot,
+};
 
 type DesktopRuntimeState = RuntimeState<tauri::Wry>;
 
@@ -134,6 +138,34 @@ async fn cmd_apply_virtual_slider_values(
     values: Vec<f32>,
 ) -> Result<(), String> {
     state.runtime.apply_virtual_slider_values(values).await
+}
+
+#[tauri::command]
+async fn cmd_start_mixer_calibration(
+    state: tauri::State<'_, SharedAppState>,
+    channel_index: usize,
+) -> Result<MixerCalibrationProgress, String> {
+    state.runtime.start_mixer_calibration(channel_index).await
+}
+
+#[tauri::command]
+fn cmd_advance_mixer_calibration_stage(
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<MixerCalibrationProgress, String> {
+    state.runtime.advance_mixer_calibration_stage()
+}
+
+#[tauri::command]
+fn cmd_cancel_mixer_calibration(state: tauri::State<'_, SharedAppState>) -> Result<(), String> {
+    state.runtime.cancel_mixer_calibration();
+    Ok(())
+}
+
+#[tauri::command]
+async fn cmd_complete_mixer_calibration(
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<MixerCalibrationResult, String> {
+    state.runtime.complete_mixer_calibration().await
 }
 
 #[tauri::command]
@@ -285,6 +317,10 @@ pub fn run() {
             cmd_set_channel_mute,
             cmd_set_channel_targets,
             cmd_apply_virtual_slider_values,
+            cmd_start_mixer_calibration,
+            cmd_advance_mixer_calibration_stage,
+            cmd_cancel_mixer_calibration,
+            cmd_complete_mixer_calibration,
             cmd_show_main_window
         ])
         .build(tauri::generate_context!())
