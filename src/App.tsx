@@ -116,7 +116,7 @@ function App() {
   useEffect(() => {
     const timer = window.setInterval(() => {
       void refreshSerialPorts(false);
-    }, 1500);
+    }, 5000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -127,7 +127,7 @@ function App() {
     void refreshAudioCatalog(false);
     const timer = window.setInterval(() => {
       void refreshAudioCatalog(false);
-    }, 10000);
+    }, 30000);
     return () => window.clearInterval(timer);
   }, [activeTab]);
 

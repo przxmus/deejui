@@ -142,6 +142,27 @@ impl AudioApplyCache {
 }
 
 const AUDIO_APPLY_EPSILON: f32 = 0.004;
+const AUDIO_CATALOG_TTL: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Default)]
+struct AudioCatalogCache {
+    snapshot: Option<(Instant, AudioTargetCatalog)>,
+}
+
+impl AudioCatalogCache {
+    fn get_fresh(&self, now: Instant) -> Option<AudioTargetCatalog> {
+        let (created_at, snapshot) = self.snapshot.as_ref()?;
+        if now.duration_since(*created_at) <= AUDIO_CATALOG_TTL {
+            Some(snapshot.clone())
+        } else {
+            None
+        }
+    }
+
+    fn store(&mut self, now: Instant, snapshot: AudioTargetCatalog) {
+        self.snapshot = Some((now, snapshot));
+    }
+}
 
 #[derive(Debug)]
 pub struct RuntimeState<R: Runtime> {
@@ -155,6 +176,7 @@ pub struct RuntimeState<R: Runtime> {
     event_tx: broadcast::Sender<HardwareEvent>,
     audio_service: AudioService<PlatformBackend>,
     audio_apply_cache: Mutex<AudioApplyCache>,
+    audio_catalog_cache: Mutex<AudioCatalogCache>,
     serial_connected: RwLock<bool>,
     serial_error: RwLock<Option<String>>,
     last_frame_status_emit: Mutex<Option<Instant>>,
@@ -186,6 +208,7 @@ impl<R: Runtime> RuntimeState<R> {
             event_tx,
             audio_service: AudioService::new(backend),
             audio_apply_cache: Mutex::new(AudioApplyCache::default()),
+            audio_catalog_cache: Mutex::new(AudioCatalogCache::default()),
             serial_connected: RwLock::new(false),
             serial_error: RwLock::new(None),
             last_frame_status_emit: Mutex::new(None),
@@ -419,6 +442,11 @@ impl<R: Runtime> RuntimeState<R> {
     }
 
     pub async fn audio_target_catalog(&self) -> Result<AudioTargetCatalog, String> {
+        let now = Instant::now();
+        if let Some(snapshot) = self.audio_catalog_cache.lock().await.get_fresh(now) {
+            return Ok(snapshot);
+        }
+
         let raw_processes = match self.audio_service.list_running_processes() {
             Ok(processes) => processes,
             Err(err) => {
@@ -442,11 +470,17 @@ impl<R: Runtime> RuntimeState<R> {
             }
         };
 
-        Ok(AudioTargetCatalog {
+        let snapshot = AudioTargetCatalog {
             running_processes,
             input_devices,
             output_devices,
-        })
+        };
+        self.audio_catalog_cache
+            .lock()
+            .await
+            .store(now, snapshot.clone());
+
+        Ok(snapshot)
     }
 
     pub async fn disconnect_serial(&self) {
