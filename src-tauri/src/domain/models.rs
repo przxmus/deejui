@@ -239,7 +239,6 @@ pub struct ChannelRuntimeState {
     pub smoothed_level: f32,
     pub is_muted: bool,
     pub is_inline_muted: bool,
-    pub noise_started_at_ms: Option<u64>,
 }
 
 impl ChannelRuntimeState {
@@ -250,7 +249,6 @@ impl ChannelRuntimeState {
             smoothed_level: 0.0,
             is_muted: false,
             is_inline_muted: false,
-            noise_started_at_ms: None,
         }
     }
 }

@@ -1,12 +1,10 @@
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::{broadcast, Mutex, RwLock};
 
-use crate::audio::backend::AudioBackend;
 use crate::audio::backend::AudioDevice;
 use crate::audio::service::AudioService;
 #[cfg(windows)]
@@ -17,15 +15,16 @@ use crate::connection::events::{ConnectionKind, HardwareEvent};
 use crate::connection::serial_manager::{SerialConnectionConfig, SerialConnectionManager};
 use crate::domain::curves::{maybe_exponential, maybe_invert, smooth_step};
 use crate::domain::models::{
-    AppSettings, AudioTargetKind, ButtonAction, ButtonMapping, ButtonValueMode,
-    ChannelRuntimeState, ProfileCollection,
+    AppSettings, AudioTargetKind, ButtonValueMode, ChannelRuntimeState, ProfileCollection,
 };
 use crate::domain::profiles::ProfileManager;
 use crate::domain::protocol::{ParseOptions, SliderReading};
 use crate::persistence::AppPersistence;
 
-const NOISE_DELTA_THRESHOLD: f32 = 0.02;
-const NOISE_WINDOW_MS: u64 = 2_000;
+const EDGE_SNAP_MIN: f32 = 0.015;
+const EDGE_SNAP_MAX: f32 = 0.985;
+const JITTER_AMPLITUDE: f32 = 0.006;
+const FAST_JUMP_DELTA: f32 = 0.08;
 
 #[cfg(windows)]
 type PlatformBackend = WindowsAudioBackend;
@@ -292,6 +291,7 @@ impl<R: Runtime> RuntimeState<R> {
         }
 
         let parse_options = ParseOptions {
+            enable_buttons: false,
             button_mode: settings.serial.button_value_mode,
             expected_slider_count: if expected_slider_count == 0 {
                 None
@@ -462,25 +462,7 @@ impl<R: Runtime> RuntimeState<R> {
             }
         }
 
-        let mut button_states = self.button_states.write().await;
-        if button_states.len() < frame.buttons.len() {
-            button_states.resize(frame.buttons.len(), false);
-        }
-
-        for button in frame.buttons {
-            let previous = button_states[button.index];
-            button_states[button.index] = button.pressed;
-            if !previous && button.pressed {
-                self.execute_button_mapping(
-                    button.index,
-                    &settings,
-                    &mut channels,
-                    &mapped,
-                    &excluded,
-                )
-                .await?;
-            }
-        }
+        self.button_states.write().await.clear();
 
         for (idx, reading) in frame.sliders.iter().enumerate() {
             let channel = &mut channels[idx];
@@ -496,21 +478,19 @@ impl<R: Runtime> RuntimeState<R> {
                         settings.use_exponential_volume,
                         settings.exponential_volume_factor,
                     );
-                    if next_level >= 0.99 {
-                        next_level = 1.0;
-                    }
-
-                    if should_ignore_noise(channel, next_level, now_millis()) {
-                        continue;
-                    }
-                    channel.noise_started_at_ms = None;
+                    next_level = normalize_edges(next_level);
+                    let previous_level = channel.level;
 
                     if settings.disable_smoothing {
                         channel.smoothed_level = next_level;
                     } else {
-                        channel.smoothed_level =
-                            smooth_step(channel.smoothed_level, next_level, 0.35);
+                        channel.smoothed_level = smooth_channel_level(
+                            channel.smoothed_level,
+                            previous_level,
+                            next_level,
+                        );
                     }
+                    channel.smoothed_level = normalize_edges(channel.smoothed_level);
                     channel.level = next_level;
                 }
             }
@@ -532,85 +512,6 @@ impl<R: Runtime> RuntimeState<R> {
                     )
                     .map_err(|err| err.to_string())?;
             }
-        }
-
-        Ok(())
-    }
-
-    async fn execute_button_mapping(
-        &self,
-        button_index: usize,
-        settings: &AppSettings,
-        channels: &mut [ChannelRuntimeState],
-        mapped: &HashSet<String>,
-        excluded: &HashSet<String>,
-    ) -> Result<(), String> {
-        let mapping = settings
-            .button_mappings
-            .iter()
-            .find(|mapping| mapping.button_index == button_index)
-            .cloned();
-        let Some(mapping) = mapping else {
-            return Ok(());
-        };
-
-        match mapping.action {
-            ButtonAction::MuteChannel => {
-                let Some(channel_index) = mapping.target_channel_index else {
-                    return Ok(());
-                };
-                if channel_index >= channels.len() {
-                    return Ok(());
-                }
-                let channel = &mut channels[channel_index];
-                channel.is_muted = !channel.is_muted;
-                let targets = settings
-                    .slider_targets
-                    .get(channel_index)
-                    .cloned()
-                    .unwrap_or_default();
-                self.audio_service
-                    .apply_channel_targets(
-                        &targets,
-                        channel.smoothed_level,
-                        channel.is_muted || channel.is_inline_muted,
-                        mapped,
-                        excluded,
-                    )
-                    .map_err(|err| err.to_string())?;
-            }
-            ButtonAction::GlobalMute => {
-                let any_unmuted = channels.iter().any(|channel| !channel.is_muted);
-                for channel in channels.iter_mut() {
-                    channel.is_muted = any_unmuted;
-                }
-                for (idx, channel) in channels.iter().enumerate() {
-                    let targets = settings
-                        .slider_targets
-                        .get(idx)
-                        .cloned()
-                        .unwrap_or_default();
-                    self.audio_service
-                        .apply_channel_targets(
-                            &targets,
-                            channel.smoothed_level,
-                            channel.is_muted || channel.is_inline_muted,
-                            mapped,
-                            excluded,
-                        )
-                        .map_err(|err| err.to_string())?;
-                }
-            }
-            ButtonAction::MediaPlayPause
-            | ButtonAction::MediaNext
-            | ButtonAction::MediaPrevious
-            | ButtonAction::MediaStop => {
-                self.audio_service
-                    .backend()
-                    .trigger_media_action(mapping.action)
-                    .map_err(|err| err.to_string())?;
-            }
-            ButtonAction::ToggleInputOutput | ButtonAction::None => {}
         }
 
         Ok(())
@@ -649,37 +550,30 @@ fn excluded_processes(settings: &AppSettings) -> HashSet<String> {
     settings.excluded_from_unmapped.iter().cloned().collect()
 }
 
-fn now_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or_default()
-}
-
-fn should_ignore_noise(channel: &mut ChannelRuntimeState, next_level: f32, now_ms: u64) -> bool {
-    let delta = (next_level - channel.level).abs();
-    if delta > NOISE_DELTA_THRESHOLD {
-        channel.noise_started_at_ms = None;
-        return false;
-    }
-
-    match channel.noise_started_at_ms {
-        Some(started_at) if now_ms.saturating_sub(started_at) >= NOISE_WINDOW_MS => false,
-        Some(_) => true,
-        None => {
-            channel.noise_started_at_ms = Some(now_ms);
-            true
-        }
+fn normalize_edges(value: f32) -> f32 {
+    if value <= EDGE_SNAP_MIN {
+        0.0
+    } else if value >= EDGE_SNAP_MAX {
+        1.0
+    } else {
+        value.clamp(0.0, 1.0)
     }
 }
 
-pub fn default_button_mapping(index: usize) -> ButtonMapping {
-    ButtonMapping {
-        button_index: index,
-        action: ButtonAction::None,
-        target_channel_index: None,
-        friendly_name: format!("Button {}", index + 1),
+fn smooth_channel_level(previous_smoothed: f32, previous_level: f32, next_level: f32) -> f32 {
+    let target_delta = (next_level - previous_smoothed).abs();
+    let raw_delta = (next_level - previous_level).abs();
+
+    if raw_delta <= JITTER_AMPLITUDE && target_delta <= (JITTER_AMPLITUDE * 2.0) {
+        return previous_smoothed;
     }
+
+    if target_delta >= FAST_JUMP_DELTA {
+        return next_level;
+    }
+
+    let alpha = if target_delta >= 0.03 { 0.72 } else { 0.50 };
+    smooth_step(previous_smoothed, next_level, alpha)
 }
 
 pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
@@ -692,35 +586,23 @@ pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
 
 #[cfg(test)]
 mod tests {
-    use super::{should_ignore_noise, NOISE_WINDOW_MS};
-    use crate::domain::models::ChannelRuntimeState;
+    use super::{normalize_edges, smooth_channel_level};
 
     #[test]
-    fn ignores_small_jitter_inside_window() {
-        let mut channel = ChannelRuntimeState::new(0);
-        channel.level = 0.5;
-        let now = 1_000_u64;
-        assert!(should_ignore_noise(&mut channel, 0.51, now));
-        assert!(should_ignore_noise(&mut channel, 0.49, now + 1_000));
+    fn snaps_both_edges() {
+        assert_eq!(normalize_edges(0.01), 0.0);
+        assert_eq!(normalize_edges(0.99), 1.0);
     }
 
     #[test]
-    fn accepts_small_change_after_stability_window() {
-        let mut channel = ChannelRuntimeState::new(0);
-        channel.level = 0.5;
-        let now = 1_000_u64;
-        assert!(should_ignore_noise(&mut channel, 0.51, now));
-        assert!(!should_ignore_noise(
-            &mut channel,
-            0.51,
-            now + NOISE_WINDOW_MS + 10
-        ));
+    fn jitter_near_stable_value_is_ignored() {
+        let next = smooth_channel_level(0.50, 0.499, 0.503);
+        assert!((next - 0.50).abs() < 0.0001);
     }
 
     #[test]
-    fn accepts_large_change_immediately() {
-        let mut channel = ChannelRuntimeState::new(0);
-        channel.level = 0.2;
-        assert!(!should_ignore_noise(&mut channel, 0.3, 1_000));
+    fn large_jump_is_applied_immediately() {
+        let next = smooth_channel_level(0.20, 0.22, 0.95);
+        assert!((next - 0.95).abs() < 0.0001);
     }
 }

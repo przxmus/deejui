@@ -28,6 +28,7 @@ pub struct ParsedFrame {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParseOptions {
+    pub enable_buttons: bool,
     pub button_mode: ButtonValueMode,
     pub expected_slider_count: Option<usize>,
 }
@@ -35,6 +36,7 @@ pub struct ParseOptions {
 impl Default for ParseOptions {
     fn default() -> Self {
         Self {
+            enable_buttons: true,
             button_mode: ButtonValueMode::Auto,
             expected_slider_count: None,
         }
@@ -58,7 +60,10 @@ impl Display for ParseFrameError {
 
 impl std::error::Error for ParseFrameError {}
 
-pub fn parse_serial_frame(frame: &str, options: ParseOptions) -> Result<ParsedFrame, ParseFrameError> {
+pub fn parse_serial_frame(
+    frame: &str,
+    options: ParseOptions,
+) -> Result<ParsedFrame, ParseFrameError> {
     let cleaned = frame.trim();
     if cleaned.is_empty() {
         return Err(ParseFrameError::EmptyFrame);
@@ -91,6 +96,13 @@ struct Layout {
 }
 
 fn detect_layout(values: &[f32], options: ParseOptions) -> Layout {
+    if !options.enable_buttons {
+        return Layout {
+            slider_indices: (0..values.len()).collect(),
+            button_indices: Vec::new(),
+        };
+    }
+
     if let Some(fixed_slider_count) = options.expected_slider_count.filter(|count| *count > 0) {
         return split_with_fixed_slider_count(values, fixed_slider_count, options.button_mode);
     }
@@ -112,7 +124,9 @@ fn detect_layout(values: &[f32], options: ParseOptions) -> Layout {
     }
 
     match options.button_mode {
-        ButtonValueMode::LegacyBinary => split_by_legacy_buttons(values, options.expected_slider_count),
+        ButtonValueMode::LegacyBinary => {
+            split_by_legacy_buttons(values, options.expected_slider_count)
+        }
         ButtonValueMode::Auto => split_auto(values, options.expected_slider_count),
         ButtonValueMode::Extended => split_by_extended_buttons(values),
     }
@@ -331,6 +345,7 @@ mod tests {
         let parsed = parse_serial_frame(
             "0|512|1023|0|1|0",
             ParseOptions {
+                enable_buttons: true,
                 button_mode: ButtonValueMode::LegacyBinary,
                 expected_slider_count: Some(3),
             },
@@ -389,6 +404,7 @@ mod tests {
         let parsed = parse_serial_frame(
             "0|1023|0|10|20",
             ParseOptions {
+                enable_buttons: true,
                 button_mode: ButtonValueMode::Auto,
                 expected_slider_count: Some(5),
             },
@@ -411,6 +427,7 @@ mod tests {
         let parsed = parse_serial_frame(
             "400|500|600|1|0",
             ParseOptions {
+                enable_buttons: true,
                 button_mode: ButtonValueMode::Auto,
                 expected_slider_count: Some(3),
             },
@@ -444,5 +461,20 @@ mod tests {
     fn rejects_empty_frame() {
         let err = parse_serial_frame("  ", ParseOptions::default()).expect_err("must fail");
         assert_eq!(err, ParseFrameError::EmptyFrame);
+    }
+
+    #[test]
+    fn disabling_buttons_keeps_all_values_as_sliders() {
+        let parsed = parse_serial_frame(
+            "512|256|0|1",
+            ParseOptions {
+                enable_buttons: false,
+                button_mode: ButtonValueMode::Auto,
+                expected_slider_count: None,
+            },
+        )
+        .expect("parses");
+        assert_eq!(parsed.sliders.len(), 4);
+        assert!(parsed.buttons.is_empty());
     }
 }
