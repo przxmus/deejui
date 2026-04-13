@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
@@ -8,20 +9,23 @@ use tokio::sync::{broadcast, Mutex, RwLock};
 use crate::audio::backend::AudioBackend;
 use crate::audio::backend::AudioDevice;
 use crate::audio::service::AudioService;
-#[cfg(not(windows))]
-use crate::audio::{mock::MockAudioBackend, service::AudioService as _};
 #[cfg(windows)]
 use crate::audio::windows_backend::WindowsAudioBackend;
+#[cfg(not(windows))]
+use crate::audio::{mock::MockAudioBackend, service::AudioService as _};
 use crate::connection::events::{ConnectionKind, HardwareEvent};
 use crate::connection::serial_manager::{SerialConnectionConfig, SerialConnectionManager};
 use crate::domain::curves::{maybe_exponential, maybe_invert, smooth_step};
 use crate::domain::models::{
-    AppSettings, AudioTargetKind, ButtonAction, ButtonMapping, ButtonValueMode, ChannelRuntimeState,
-    ProfileCollection,
+    AppSettings, AudioTargetKind, ButtonAction, ButtonMapping, ButtonValueMode,
+    ChannelRuntimeState, ProfileCollection,
 };
 use crate::domain::profiles::ProfileManager;
 use crate::domain::protocol::{ParseOptions, SliderReading};
 use crate::persistence::AppPersistence;
+
+const NOISE_DELTA_THRESHOLD: f32 = 0.02;
+const NOISE_WINDOW_MS: u64 = 2_000;
 
 #[cfg(windows)]
 type PlatformBackend = WindowsAudioBackend;
@@ -198,7 +202,11 @@ impl<R: Runtime> RuntimeState<R> {
         self.save_settings(settings).await
     }
 
-    pub async fn create_profile(&self, profile_name: &str, copy_from_active: bool) -> Result<(), String> {
+    pub async fn create_profile(
+        &self,
+        profile_name: &str,
+        copy_from_active: bool,
+    ) -> Result<(), String> {
         let mut profiles = self.profiles.write().await;
         if !profiles.create_profile(profile_name, copy_from_active) {
             return Err(format!("cannot create profile: {profile_name}"));
@@ -247,11 +255,7 @@ impl<R: Runtime> RuntimeState<R> {
 
     pub async fn connect_serial(&self) -> Result<(), String> {
         let mut settings = self.settings.read().await.clone();
-        let observed_slider_count = self.channels.read().await.len();
-        let expected_slider_count = settings
-            .slider_targets
-            .len()
-            .max(observed_slider_count);
+        let expected_slider_count = settings.slider_targets.len();
         let available_ports = self.list_serial_ports().await?;
         let configured_port = settings.serial.com_port.clone();
         let baud_rate = settings.serial.baud_rate;
@@ -310,18 +314,27 @@ impl<R: Runtime> RuntimeState<R> {
     }
 
     pub async fn audio_target_catalog(&self) -> Result<AudioTargetCatalog, String> {
-        let running_processes = self
-            .audio_service
-            .list_running_processes()
-            .map_err(|err| err.to_string())?;
-        let input_devices = self
-            .audio_service
-            .list_input_devices()
-            .map_err(|err| err.to_string())?;
-        let output_devices = self
-            .audio_service
-            .list_output_devices()
-            .map_err(|err| err.to_string())?;
+        let running_processes = match self.audio_service.list_running_processes() {
+            Ok(processes) => processes,
+            Err(err) => {
+                tauri_plugin_log::log::warn!("running process list failed: {err}");
+                Vec::new()
+            }
+        };
+        let input_devices = match self.audio_service.list_input_devices() {
+            Ok(devices) => devices,
+            Err(err) => {
+                tauri_plugin_log::log::warn!("input device list failed: {err}");
+                Vec::new()
+            }
+        };
+        let output_devices = match self.audio_service.list_output_devices() {
+            Ok(devices) => devices,
+            Err(err) => {
+                tauri_plugin_log::log::warn!("output device list failed: {err}");
+                Vec::new()
+            }
+        };
 
         Ok(AudioTargetCatalog {
             running_processes,
@@ -365,7 +378,9 @@ impl<R: Runtime> RuntimeState<R> {
     ) -> Result<(), String> {
         let mut settings = self.settings.read().await.clone();
         if settings.slider_targets.len() <= channel_index {
-            settings.slider_targets.resize(channel_index + 1, Vec::new());
+            settings
+                .slider_targets
+                .resize(channel_index + 1, Vec::new());
         }
         settings.slider_targets[channel_index] = targets;
         self.save_settings(settings).await
@@ -456,8 +471,14 @@ impl<R: Runtime> RuntimeState<R> {
             let previous = button_states[button.index];
             button_states[button.index] = button.pressed;
             if !previous && button.pressed {
-                self.execute_button_mapping(button.index, &settings, &mut channels, &mapped, &excluded)
-                    .await?;
+                self.execute_button_mapping(
+                    button.index,
+                    &settings,
+                    &mut channels,
+                    &mapped,
+                    &excluded,
+                )
+                .await?;
             }
         }
 
@@ -475,18 +496,31 @@ impl<R: Runtime> RuntimeState<R> {
                         settings.use_exponential_volume,
                         settings.exponential_volume_factor,
                     );
+                    if next_level >= 0.99 {
+                        next_level = 1.0;
+                    }
+
+                    if should_ignore_noise(channel, next_level, now_millis()) {
+                        continue;
+                    }
+                    channel.noise_started_at_ms = None;
 
                     if settings.disable_smoothing {
                         channel.smoothed_level = next_level;
                     } else {
-                        channel.smoothed_level = smooth_step(channel.smoothed_level, next_level, 0.35);
+                        channel.smoothed_level =
+                            smooth_step(channel.smoothed_level, next_level, 0.35);
                     }
                     channel.level = next_level;
                 }
             }
 
             let effective_mute = channel.is_muted || channel.is_inline_muted;
-            let targets = settings.slider_targets.get(idx).cloned().unwrap_or_default();
+            let targets = settings
+                .slider_targets
+                .get(idx)
+                .cloned()
+                .unwrap_or_default();
             if !targets.is_empty() {
                 self.audio_service
                     .apply_channel_targets(
@@ -551,7 +585,11 @@ impl<R: Runtime> RuntimeState<R> {
                     channel.is_muted = any_unmuted;
                 }
                 for (idx, channel) in channels.iter().enumerate() {
-                    let targets = settings.slider_targets.get(idx).cloned().unwrap_or_default();
+                    let targets = settings
+                        .slider_targets
+                        .get(idx)
+                        .cloned()
+                        .unwrap_or_default();
                     self.audio_service
                         .apply_channel_targets(
                             &targets,
@@ -611,6 +649,30 @@ fn excluded_processes(settings: &AppSettings) -> HashSet<String> {
     settings.excluded_from_unmapped.iter().cloned().collect()
 }
 
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+fn should_ignore_noise(channel: &mut ChannelRuntimeState, next_level: f32, now_ms: u64) -> bool {
+    let delta = (next_level - channel.level).abs();
+    if delta > NOISE_DELTA_THRESHOLD {
+        channel.noise_started_at_ms = None;
+        return false;
+    }
+
+    match channel.noise_started_at_ms {
+        Some(started_at) if now_ms.saturating_sub(started_at) >= NOISE_WINDOW_MS => false,
+        Some(_) => true,
+        None => {
+            channel.noise_started_at_ms = Some(now_ms);
+            true
+        }
+    }
+}
+
 pub fn default_button_mapping(index: usize) -> ButtonMapping {
     ButtonMapping {
         button_index: index,
@@ -625,5 +687,40 @@ pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
         "legacy_binary" => ButtonValueMode::LegacyBinary,
         "extended" => ButtonValueMode::Extended,
         _ => ButtonValueMode::Auto,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{should_ignore_noise, NOISE_WINDOW_MS};
+    use crate::domain::models::ChannelRuntimeState;
+
+    #[test]
+    fn ignores_small_jitter_inside_window() {
+        let mut channel = ChannelRuntimeState::new(0);
+        channel.level = 0.5;
+        let now = 1_000_u64;
+        assert!(should_ignore_noise(&mut channel, 0.51, now));
+        assert!(should_ignore_noise(&mut channel, 0.49, now + 1_000));
+    }
+
+    #[test]
+    fn accepts_small_change_after_stability_window() {
+        let mut channel = ChannelRuntimeState::new(0);
+        channel.level = 0.5;
+        let now = 1_000_u64;
+        assert!(should_ignore_noise(&mut channel, 0.51, now));
+        assert!(!should_ignore_noise(
+            &mut channel,
+            0.51,
+            now + NOISE_WINDOW_MS + 10
+        ));
+    }
+
+    #[test]
+    fn accepts_large_change_immediately() {
+        let mut channel = ChannelRuntimeState::new(0);
+        channel.level = 0.2;
+        assert!(!should_ignore_noise(&mut channel, 0.3, 1_000));
     }
 }
