@@ -32,7 +32,12 @@ pub type AudioBackendResult<T> = Result<T, AudioBackendError>;
 pub trait AudioBackend: Send + Sync + 'static {
     fn set_master_volume(&self, level: f32, muted: bool) -> AudioBackendResult<()>;
     fn set_system_sounds_volume(&self, level: f32, muted: bool) -> AudioBackendResult<()>;
-    fn set_process_volume(&self, process_name: &str, level: f32, muted: bool) -> AudioBackendResult<()>;
+    fn set_process_volume(
+        &self,
+        process_name: &str,
+        level: f32,
+        muted: bool,
+    ) -> AudioBackendResult<()>;
     fn set_current_process_volume(&self, level: f32, muted: bool) -> AudioBackendResult<()>;
     fn set_unmapped_processes_volume(
         &self,

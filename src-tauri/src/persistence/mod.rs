@@ -38,7 +38,8 @@ impl AppPersistence {
     pub fn save_settings(&self, settings: &AppSettings) -> Result<()> {
         self.ensure_root()?;
         let path = self.root.join(SETTINGS_FILE);
-        let raw = serde_json::to_string_pretty(settings).context("failed to encode settings json")?;
+        let raw =
+            serde_json::to_string_pretty(settings).context("failed to encode settings json")?;
         fs::write(&path, raw)
             .with_context(|| format!("failed to write settings to {}", path.display()))?;
         Ok(())

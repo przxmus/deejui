@@ -23,10 +23,7 @@ pub struct MockAudioBackend {
 
 impl MockAudioBackend {
     pub fn calls(&self) -> Vec<MockCall> {
-        self.calls
-            .lock()
-            .expect("mock call lock")
-            .clone()
+        self.calls.lock().expect("mock call lock").clone()
     }
 
     fn push(&self, call: MockCall) {
@@ -45,7 +42,12 @@ impl AudioBackend for MockAudioBackend {
         Ok(())
     }
 
-    fn set_process_volume(&self, process_name: &str, level: f32, muted: bool) -> AudioBackendResult<()> {
+    fn set_process_volume(
+        &self,
+        process_name: &str,
+        level: f32,
+        muted: bool,
+    ) -> AudioBackendResult<()> {
         self.push(MockCall::Process(process_name.to_string(), level, muted));
         Ok(())
     }
@@ -87,7 +89,11 @@ impl AudioBackend for MockAudioBackend {
         level: f32,
         muted: bool,
     ) -> AudioBackendResult<()> {
-        self.push(MockCall::OutputDevice(device_name.to_string(), level, muted));
+        self.push(MockCall::OutputDevice(
+            device_name.to_string(),
+            level,
+            muted,
+        ));
         Ok(())
     }
 

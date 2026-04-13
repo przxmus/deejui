@@ -170,9 +170,8 @@ impl WindowsAudioBackend {
             let simple: ISimpleAudioVolume = control2.cast().map_err(windows_error_to_backend)?;
 
             let pid = unsafe { control2.GetProcessId().unwrap_or_default() };
-            let is_system = pid == 0 || is_system_sounds_session(unsafe {
-                control2.IsSystemSoundsSession()
-            });
+            let is_system =
+                pid == 0 || is_system_sounds_session(unsafe { control2.IsSystemSoundsSession() });
             let process_name = if is_system {
                 "system".to_string()
             } else {

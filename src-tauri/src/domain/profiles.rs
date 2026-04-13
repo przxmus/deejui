@@ -38,7 +38,12 @@ impl ProfileManager {
     }
 
     pub fn switch_to_profile(&mut self, name: &str) -> bool {
-        if self.collection.profiles.iter().any(|profile| profile.name == name) {
+        if self
+            .collection
+            .profiles
+            .iter()
+            .any(|profile| profile.name == name)
+        {
             self.collection.active_profile_name = name.to_string();
             true
         } else {
@@ -50,7 +55,12 @@ impl ProfileManager {
         if name.trim().is_empty() {
             return false;
         }
-        if self.collection.profiles.iter().any(|profile| profile.name == name) {
+        if self
+            .collection
+            .profiles
+            .iter()
+            .any(|profile| profile.name == name)
+        {
             return false;
         }
 
@@ -76,11 +86,21 @@ impl ProfileManager {
         if new_name.trim().is_empty() || old_name == new_name {
             return false;
         }
-        if self.collection.profiles.iter().any(|profile| profile.name == new_name) {
+        if self
+            .collection
+            .profiles
+            .iter()
+            .any(|profile| profile.name == new_name)
+        {
             return false;
         }
 
-        let Some(profile) = self.collection.profiles.iter_mut().find(|profile| profile.name == old_name) else {
+        let Some(profile) = self
+            .collection
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.name == old_name)
+        else {
             return false;
         };
 
@@ -97,7 +117,12 @@ impl ProfileManager {
             return false;
         }
 
-        let Some(position) = self.collection.profiles.iter().position(|profile| profile.name == name) else {
+        let Some(position) = self
+            .collection
+            .profiles
+            .iter()
+            .position(|profile| profile.name == name)
+        else {
             return false;
         };
 

@@ -29,20 +29,22 @@ impl<B: AudioBackend> AudioService<B> {
             match target.kind {
                 AudioTargetKind::Master => self.backend.set_master_volume(level, muted)?,
                 AudioTargetKind::System => self.backend.set_system_sounds_volume(level, muted)?,
-                AudioTargetKind::Process => self.backend.set_process_volume(&target.name, level, muted)?,
-                AudioTargetKind::Current => self.backend.set_current_process_volume(level, muted)?,
-                AudioTargetKind::Unmapped => {
-                    self.backend.set_unmapped_processes_volume(
-                        level,
-                        muted,
-                        mapped_processes,
-                        excluded_from_unmapped,
-                    )?
-                }
-                AudioTargetKind::InputDevice | AudioTargetKind::Microphone => {
+                AudioTargetKind::Process => {
                     self.backend
-                        .set_input_device_volume(&target.name, level, muted)?
+                        .set_process_volume(&target.name, level, muted)?
                 }
+                AudioTargetKind::Current => {
+                    self.backend.set_current_process_volume(level, muted)?
+                }
+                AudioTargetKind::Unmapped => self.backend.set_unmapped_processes_volume(
+                    level,
+                    muted,
+                    mapped_processes,
+                    excluded_from_unmapped,
+                )?,
+                AudioTargetKind::InputDevice | AudioTargetKind::Microphone => self
+                    .backend
+                    .set_input_device_volume(&target.name, level, muted)?,
                 AudioTargetKind::OutputDevice => {
                     self.backend
                         .set_output_device_volume(&target.name, level, muted)?
@@ -88,11 +90,15 @@ impl<B: AudioBackend> AudioService<B> {
         self.backend.list_running_processes()
     }
 
-    pub fn list_input_devices(&self) -> AudioBackendResult<Vec<crate::audio::backend::AudioDevice>> {
+    pub fn list_input_devices(
+        &self,
+    ) -> AudioBackendResult<Vec<crate::audio::backend::AudioDevice>> {
         self.backend.list_input_devices()
     }
 
-    pub fn list_output_devices(&self) -> AudioBackendResult<Vec<crate::audio::backend::AudioDevice>> {
+    pub fn list_output_devices(
+        &self,
+    ) -> AudioBackendResult<Vec<crate::audio::backend::AudioDevice>> {
         self.backend.list_output_devices()
     }
 }
@@ -152,7 +158,11 @@ mod tests {
         assert!(calls.contains(&MockCall::System(0.42, false)));
         assert!(calls.contains(&MockCall::Process("spotify.exe".to_string(), 0.42, false)));
         assert!(calls.contains(&MockCall::Current(0.42, false)));
-        assert!(calls.contains(&MockCall::InputDevice("Microphone".to_string(), 0.42, false)));
+        assert!(calls.contains(&MockCall::InputDevice(
+            "Microphone".to_string(),
+            0.42,
+            false
+        )));
         assert!(calls.contains(&MockCall::OutputDevice(
             "Headphones".to_string(),
             0.42,
@@ -198,15 +208,11 @@ mod tests {
         let excluded = HashSet::new();
 
         service
-            .execute_button_action(
-                ButtonAction::MediaNext,
-                &[],
-                false,
-                &mapped,
-                &excluded,
-            )
+            .execute_button_action(ButtonAction::MediaNext, &[], false, &mapped, &excluded)
             .expect("media action works");
 
-        assert!(mock.calls().contains(&MockCall::Media(ButtonAction::MediaNext)));
+        assert!(mock
+            .calls()
+            .contains(&MockCall::Media(ButtonAction::MediaNext)));
     }
 }
