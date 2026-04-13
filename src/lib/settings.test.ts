@@ -36,6 +36,7 @@ function settingsWithSparseTargets(): AppSettings {
       noiseReduction: "default",
       buttonValueMode: "auto",
       reconnect: true,
+      mixerCalibration: [],
     },
   };
 }

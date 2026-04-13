@@ -2,6 +2,7 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppWindow,
   CircleAlert,
+  Gauge,
   ListMusic,
   LoaderCircle,
   Mic,
@@ -46,6 +47,7 @@ import type {
   AudioTargetCatalog,
   AudioTargetKind,
   ChannelView,
+  MixerCalibrationResult,
 } from "@/lib/types";
 
 const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
@@ -60,6 +62,17 @@ const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
 ];
 
 const TARGET_ICON_CLASS = "h-5 w-5 shrink-0 text-muted-foreground";
+const CALIBRATION_STEP_MS = 5_000;
+
+type CalibrationStep = "idle" | "min" | "max" | "saving" | "done";
+
+interface CalibrationState {
+  channelIndex: number;
+  step: CalibrationStep;
+  startedAt: number;
+  result: MixerCalibrationResult | null;
+  error: string | null;
+}
 
 function App() {
   const runtime = useRuntimeModel();
@@ -76,6 +89,8 @@ function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [calibration, setCalibration] = useState<CalibrationState | null>(null);
+  const [calibrationTick, setCalibrationTick] = useState(() => Date.now());
   const autoConnectTriedRef = useRef(false);
   const refreshRuntime = runtime.refresh;
 
@@ -135,6 +150,90 @@ function App() {
     void connectSerial();
   }, [draftSettings, runtime.status?.serialConnected, serialPorts]);
 
+  useEffect(() => {
+    if (!calibration || (calibration.step !== "min" && calibration.step !== "max")) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setCalibrationTick(Date.now());
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [calibration]);
+
+  useEffect(() => {
+    if (!calibration || (calibration.step !== "min" && calibration.step !== "max")) {
+      return;
+    }
+    const elapsed = calibrationTick - calibration.startedAt;
+    if (elapsed < CALIBRATION_STEP_MS) {
+      return;
+    }
+
+    if (calibration.step === "min") {
+      setCalibration((current) => {
+        if (!current || current.step !== "min") return current;
+        return { ...current, step: "saving", error: null };
+      });
+      void (async () => {
+        try {
+          await api.advanceMixerCalibrationStage();
+          setCalibration((current) => {
+            if (!current || current.step !== "saving") return current;
+            return {
+              ...current,
+              step: "max",
+              startedAt: Date.now(),
+              error: null,
+            };
+          });
+        } catch (error) {
+          setCalibration((current) => {
+            if (!current) return current;
+            return {
+              ...current,
+              step: "min",
+              startedAt: Date.now(),
+              error: error instanceof Error ? error.message : String(error),
+            };
+          });
+        }
+      })();
+      return;
+    }
+
+    setCalibration((current) => {
+      if (!current || current.step !== "max") return current;
+      return { ...current, step: "saving", error: null };
+    });
+    void (async () => {
+      try {
+        const result = await api.completeMixerCalibration();
+        await refreshRuntime();
+        setCalibration((current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            step: "done",
+            startedAt: Date.now(),
+            result,
+            error: null,
+          };
+        });
+      } catch (error) {
+        setCalibration((current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            step: "max",
+            startedAt: Date.now(),
+            error: error instanceof Error ? error.message : String(error),
+          };
+        });
+      }
+    })();
+  }, [calibration, calibrationTick, refreshRuntime]);
+
   const channels = runtime.status?.channels ?? [];
   const channelCount = useMemo(() => {
     const configured = draftSettings?.sliderTargets.length ?? 0;
@@ -142,6 +241,10 @@ function App() {
     return Math.max(configured, detected, 4);
   }, [channels.length, draftSettings?.sliderTargets.length]);
   const visibleError = actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
+  const calibrationRemainingMs = calibration
+    ? Math.max(CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt), 0)
+    : 0;
+  const calibrationRemainingSeconds = Math.ceil(calibrationRemainingMs / 1000);
 
   async function runAction(name: string, work: () => Promise<void>) {
     setBusy(name);
@@ -228,6 +331,29 @@ function App() {
     });
   }
 
+  async function beginMixerCalibration(channelIndex: number) {
+    await runAction(`calibrate-${channelIndex}`, async () => {
+      await api.startMixerCalibration(channelIndex);
+      setCalibration({
+        channelIndex,
+        step: "min",
+        startedAt: Date.now(),
+        result: null,
+        error: null,
+      });
+      setCalibrationTick(Date.now());
+    });
+  }
+
+  async function closeCalibration() {
+    try {
+      await api.cancelMixerCalibration();
+    } catch {
+      // No-op. Session might already be completed or not started.
+    }
+    setCalibration(null);
+  }
+
   if (runtime.loading || !draftSettings) {
     return (
       <main className="flex min-h-screen items-center justify-center px-6">
@@ -298,8 +424,12 @@ function App() {
                     channel={channel}
                     channelIndex={index}
                     targets={targets}
+                    hasCalibration={Boolean(draftSettings.serial.mixerCalibration[index])}
                     catalog={audioCatalog}
                     catalogLoading={loadingCatalog}
+                    calibrating={busy === `calibrate-${index}` || calibration?.channelIndex === index}
+                    canCalibrate={Boolean(runtime.status?.serialConnected)}
+                    onCalibrate={() => void beginMixerCalibration(index)}
                     onTargetsChange={(next) => {
                       patchSettings((current) => {
                         const sliderTargets = Array.from(
@@ -447,6 +577,13 @@ function App() {
           </TabsContent>
         </Tabs>
       </div>
+      {calibration ? (
+        <CalibrationOverlay
+          state={calibration}
+          remainingSeconds={calibrationRemainingSeconds}
+          onClose={() => void closeCalibration()}
+        />
+      ) : null}
     </main>
   );
 }
@@ -455,15 +592,23 @@ function ChannelCard({
   channel,
   channelIndex,
   targets,
+  hasCalibration,
   catalog,
   catalogLoading,
+  calibrating,
+  canCalibrate,
+  onCalibrate,
   onTargetsChange,
 }: {
   channel: ChannelView | undefined;
   channelIndex: number;
   targets: AudioTarget[];
+  hasCalibration: boolean;
   catalog: AudioTargetCatalog;
   catalogLoading: boolean;
+  calibrating: boolean;
+  canCalibrate: boolean;
+  onCalibrate: () => void;
   onTargetsChange: (targets: AudioTarget[]) => void;
 }) {
   const [kind, setKind] = useState<AudioTargetKind>("process");
@@ -504,9 +649,23 @@ function ChannelCard({
             <CardTitle>Channel {channelIndex + 1}</CardTitle>
             <CardDescription>Process and device routing.</CardDescription>
           </div>
-          <Badge variant={channel?.inlineMuted ? "destructive" : "secondary"}>
-            {channel?.inlineMuted ? "Inline mute" : "Live"}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant={hasCalibration ? "default" : "outline"}>
+              {hasCalibration ? "Calibrated" : "Not calibrated"}
+            </Badge>
+            <Badge variant={channel?.inlineMuted ? "destructive" : "secondary"}>
+              {channel?.inlineMuted ? "Inline mute" : "Live"}
+            </Badge>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onCalibrate}
+              disabled={!canCalibrate || calibrating}
+            >
+              {calibrating ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}
+              Calibrate
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-5 pt-6">
@@ -658,6 +817,90 @@ function ChannelCard({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function CalibrationOverlay({
+  state,
+  remainingSeconds,
+  onClose,
+}: {
+  state: CalibrationState;
+  remainingSeconds: number;
+  onClose: () => void;
+}) {
+  const waitingText =
+    state.step === "min"
+      ? "Turn this dial to the lowest point and keep it stable."
+      : state.step === "max"
+        ? "Turn this dial to the highest point and keep it stable."
+        : state.step === "saving"
+          ? "Building adaptive profile from captured samples."
+          : "Calibration profile was saved for this mixer.";
+  const stepLabel =
+    state.step === "min"
+      ? "Step 1 of 2: Minimum capture"
+      : state.step === "max"
+        ? "Step 2 of 2: Maximum capture"
+        : state.step === "saving"
+          ? "Processing profile"
+          : "Calibration complete";
+
+  return (
+    <div className="calibration-cinematic fixed inset-0 z-50">
+      <div className="calibration-grain absolute inset-0" />
+      <div className="relative z-10 flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-4xl rounded-3xl border border-white/20 bg-black/35 p-6 shadow-2xl backdrop-blur-xl md:p-10">
+          <p className="text-sm uppercase tracking-[0.32em] text-white/70">{stepLabel}</p>
+          <h2 className="mt-3 text-3xl font-semibold leading-tight text-white md:text-5xl">
+            Mixer {state.channelIndex + 1} calibration
+          </h2>
+          <p className="mt-4 max-w-2xl text-base text-white/80 md:text-lg">{waitingText}</p>
+
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            <div className="rounded-2xl border border-white/20 bg-white/5 p-4">
+              <p className="text-xs uppercase tracking-[0.24em] text-white/60">Timer</p>
+              <p className="mt-2 text-4xl font-semibold text-white">
+                {state.step === "min" || state.step === "max" ? `${remainingSeconds}s` : "--"}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/20 bg-white/5 p-4 md:col-span-2">
+              <p className="text-xs uppercase tracking-[0.24em] text-white/60">What is measured</p>
+              <p className="mt-2 text-white/85">
+                Real dial range and micro-jitter are learned for this mixer, then mapped to stable
+                0-100% output with edge snap and noise gating.
+              </p>
+            </div>
+          </div>
+
+          {state.error ? (
+            <p className="mt-6 rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-sm text-red-100">
+              {state.error}
+            </p>
+          ) : null}
+
+          {state.step === "done" && state.result ? (
+            <div className="mt-6 rounded-2xl border border-emerald-300/30 bg-emerald-500/10 p-4 text-sm text-emerald-100">
+              <p>
+                Effective range: {(state.result.quality.effectiveRange * 100).toFixed(1)}%, min
+                jitter: {(state.result.quality.minJitter * 100).toFixed(2)}%, max jitter:{" "}
+                {(state.result.quality.maxJitter * 100).toFixed(2)}%.
+              </p>
+            </div>
+          ) : null}
+
+          <div className="mt-8 flex items-center justify-end">
+            <Button
+              variant={state.step === "done" ? "default" : "outline"}
+              onClick={onClose}
+              disabled={state.step === "saving"}
+            >
+              {state.step === "done" ? "Finish" : "Cancel"}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -61,12 +61,20 @@ export interface OverlaySettings {
   y: number | null;
 }
 
+export interface MixerCalibrationProfile {
+  minInput: number;
+  maxInput: number;
+  noiseGate: number;
+  edgeSnap: number;
+}
+
 export interface SerialSettings {
   comPort: string | null;
   baudRate: number;
   noiseReduction: NoiseReductionLevel;
   buttonValueMode: ButtonValueMode;
   reconnect: boolean;
+  mixerCalibration: Array<MixerCalibrationProfile | null>;
 }
 
 export interface AppSettings {
@@ -118,4 +126,24 @@ export interface BootstrapState {
   settings: AppSettings;
   profiles: ProfileCollection;
   status: RuntimeStatusSnapshot;
+}
+
+export type MixerCalibrationStage = "min" | "max";
+
+export interface MixerCalibrationProgress {
+  channelIndex: number;
+  stage: MixerCalibrationStage;
+  minSamples: number;
+  maxSamples: number;
+}
+
+export interface CalibrationQuality {
+  minJitter: number;
+  maxJitter: number;
+  effectiveRange: number;
+}
+
+export interface MixerCalibrationResult {
+  profile: MixerCalibrationProfile;
+  quality: CalibrationQuality;
 }

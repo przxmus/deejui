@@ -5,6 +5,8 @@ import type {
   AppSettings,
   AudioTarget,
   BootstrapState,
+  MixerCalibrationProgress,
+  MixerCalibrationResult,
   RuntimeStatusSnapshot,
 } from "@/lib/types";
 import { normalizeSettingsForSave } from "@/lib/settings";
@@ -75,6 +77,24 @@ export async function setChannelTargets(
 
 export async function applyVirtualSliderValues(values: number[]): Promise<void> {
   return invoke("cmd_apply_virtual_slider_values", { values });
+}
+
+export async function startMixerCalibration(
+  channelIndex: number,
+): Promise<MixerCalibrationProgress> {
+  return invoke("cmd_start_mixer_calibration", { channelIndex });
+}
+
+export async function advanceMixerCalibrationStage(): Promise<MixerCalibrationProgress> {
+  return invoke("cmd_advance_mixer_calibration_stage");
+}
+
+export async function cancelMixerCalibration(): Promise<void> {
+  return invoke("cmd_cancel_mixer_calibration");
+}
+
+export async function completeMixerCalibration(): Promise<MixerCalibrationResult> {
+  return invoke("cmd_complete_mixer_calibration");
 }
 
 export async function showMainWindow(): Promise<void> {

@@ -43,4 +43,32 @@
   #root {
     @apply min-h-screen;
   }
+
+  .calibration-cinematic {
+    background:
+      radial-gradient(1200px 800px at 10% 10%, rgba(34, 211, 238, 0.22), transparent 62%),
+      radial-gradient(1000px 700px at 90% 18%, rgba(248, 113, 113, 0.18), transparent 60%),
+      radial-gradient(900px 900px at 50% 90%, rgba(14, 165, 233, 0.2), transparent 68%),
+      linear-gradient(135deg, #020617 0%, #082f49 48%, #111827 100%);
+    animation: calibration-pulse 9s ease-in-out infinite;
+  }
+
+  .calibration-grain {
+    opacity: 0.25;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.12) 0.5px, transparent 0.5px);
+    background-size: 3px 3px;
+    mix-blend-mode: soft-light;
+  }
+
+  @keyframes calibration-pulse {
+    0% {
+      filter: saturate(1) brightness(1);
+    }
+    50% {
+      filter: saturate(1.16) brightness(1.06);
+    }
+    100% {
+      filter: saturate(1) brightness(1);
+    }
+  }
 }
