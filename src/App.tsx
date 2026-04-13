@@ -100,9 +100,17 @@ function App() {
   }, [runtime.settings]);
 
   useEffect(() => {
-    void refreshSerialPorts();
+    void refreshSerialPorts(true);
     void refreshAudioCatalog();
   }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void refreshSerialPorts(false);
+    }, 1500);
+
+    return () => window.clearInterval(timer);
+  }, [runtime.status?.serialConnected]);
 
   const channels = runtime.status?.channels ?? [];
   const channelCount = useMemo(() => {
@@ -131,12 +139,34 @@ function App() {
     }
   }
 
-  async function refreshSerialPorts() {
-    setLoadingPorts(true);
+  async function refreshSerialPorts(showLoading: boolean) {
+    if (showLoading) {
+      setLoadingPorts(true);
+    }
     try {
-      setSerialPorts(await api.listSerialPorts());
+      const nextPorts = await api.listSerialPorts();
+      setSerialPorts(nextPorts);
+      setDraftSettings((current) => {
+        if (!current) return current;
+        if (runtime.status?.serialConnected) return current;
+        const selected = current.serial.comPort;
+        const selectedExists = selected ? nextPorts.includes(selected) : false;
+        if (selectedExists) return current;
+        if (nextPorts.length !== 1) return current;
+        return {
+          ...current,
+          serial: {
+            ...current.serial,
+            comPort: nextPorts[0],
+          },
+        };
+      });
+    } catch {
+      setSerialPorts([]);
     } finally {
-      setLoadingPorts(false);
+      if (showLoading) {
+        setLoadingPorts(false);
+      }
     }
   }
 
@@ -224,7 +254,7 @@ function App() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outline"
-                  onClick={() => void refreshSerialPorts()}
+                  onClick={() => void refreshSerialPorts(true)}
                   disabled={loadingPorts || busy !== null}
                 >
                   {loadingPorts ? (

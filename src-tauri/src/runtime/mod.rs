@@ -239,17 +239,46 @@ impl<R: Runtime> RuntimeState<R> {
     }
 
     pub async fn connect_serial(&self) -> Result<(), String> {
-        let settings = self.settings.read().await.clone();
+        let mut settings = self.settings.read().await.clone();
         let observed_slider_count = self.channels.read().await.len();
         let expected_slider_count = settings
             .slider_targets
             .len()
             .max(observed_slider_count);
-        let port_name = settings
-            .serial
-            .com_port
-            .clone()
-            .ok_or_else(|| "missing serial port name".to_string())?;
+        let available_ports = self.list_serial_ports().await?;
+        let configured_port = settings.serial.com_port.clone();
+
+        let port_name = match configured_port {
+            Some(port) if available_ports.iter().any(|current| current == &port) => port,
+            Some(_) if available_ports.len() == 1 => available_ports[0].clone(),
+            Some(missing_port) => {
+                return Err(format!(
+                    "selected serial port `{missing_port}` is not available; detected ports: {}",
+                    if available_ports.is_empty() {
+                        "<none>".to_string()
+                    } else {
+                        available_ports.join(", ")
+                    }
+                ));
+            }
+            None if available_ports.len() == 1 => available_ports[0].clone(),
+            None => {
+                return Err(format!(
+                    "missing serial port; detected ports: {}",
+                    if available_ports.is_empty() {
+                        "<none>".to_string()
+                    } else {
+                        available_ports.join(", ")
+                    }
+                ));
+            }
+        };
+
+        if settings.serial.com_port.as_ref() != Some(&port_name) {
+            settings.serial.com_port = Some(port_name.clone());
+            self.save_settings(settings.clone()).await?;
+        }
+
         let parse_options = ParseOptions {
             button_mode: settings.serial.button_value_mode,
             expected_slider_count: if expected_slider_count == 0 {
