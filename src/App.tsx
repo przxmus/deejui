@@ -62,6 +62,7 @@ function App() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const autoConnectTriedRef = useRef(false);
+  const refreshRuntime = runtime.refresh;
 
   useEffect(() => {
     if (!runtime.settings) return;
@@ -100,14 +101,14 @@ function App() {
           await api.saveSettings({ ...draftSettings, theme: "dark" });
           setActionError(null);
           setIsDirty(false);
-          await runtime.refresh();
+          await refreshRuntime();
         } catch (error) {
           setActionError(error instanceof Error ? error.message : String(error));
         }
       })();
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [draftSettings, isDirty, runtime]);
+  }, [draftSettings, isDirty, refreshRuntime]);
 
   useEffect(() => {
     if (!draftSettings || runtime.status?.serialConnected) return;
