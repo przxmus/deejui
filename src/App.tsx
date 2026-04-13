@@ -64,7 +64,13 @@ const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
 const TARGET_ICON_CLASS = "h-5 w-5 shrink-0 text-muted-foreground";
 const CALIBRATION_STEP_MS = 5_000;
 
-type CalibrationStep = "idle" | "min" | "max" | "saving" | "done";
+type CalibrationStep =
+  | "await_min"
+  | "capture_min"
+  | "await_max"
+  | "capture_max"
+  | "saving"
+  | "done";
 
 interface CalibrationState {
   channelIndex: number;
@@ -151,7 +157,7 @@ function App() {
   }, [draftSettings, runtime.status?.serialConnected, serialPorts]);
 
   useEffect(() => {
-    if (!calibration || (calibration.step !== "min" && calibration.step !== "max")) {
+    if (!calibration || (calibration.step !== "capture_min" && calibration.step !== "capture_max")) {
       return;
     }
 
@@ -162,7 +168,7 @@ function App() {
   }, [calibration]);
 
   useEffect(() => {
-    if (!calibration || (calibration.step !== "min" && calibration.step !== "max")) {
+    if (!calibration || (calibration.step !== "capture_min" && calibration.step !== "capture_max")) {
       return;
     }
     const elapsed = calibrationTick - calibration.startedAt;
@@ -170,40 +176,21 @@ function App() {
       return;
     }
 
-    if (calibration.step === "min") {
+    if (calibration.step === "capture_min") {
       setCalibration((current) => {
-        if (!current || current.step !== "min") return current;
-        return { ...current, step: "saving", error: null };
+        if (!current || current.step !== "capture_min") return current;
+        return {
+          ...current,
+          step: "await_max",
+          startedAt: Date.now(),
+          error: null,
+        };
       });
-      void (async () => {
-        try {
-          await api.advanceMixerCalibrationStage();
-          setCalibration((current) => {
-            if (!current || current.step !== "saving") return current;
-            return {
-              ...current,
-              step: "max",
-              startedAt: Date.now(),
-              error: null,
-            };
-          });
-        } catch (error) {
-          setCalibration((current) => {
-            if (!current) return current;
-            return {
-              ...current,
-              step: "min",
-              startedAt: Date.now(),
-              error: error instanceof Error ? error.message : String(error),
-            };
-          });
-        }
-      })();
       return;
     }
 
     setCalibration((current) => {
-      if (!current || current.step !== "max") return current;
+      if (!current || current.step !== "capture_max") return current;
       return { ...current, step: "saving", error: null };
     });
     void (async () => {
@@ -225,7 +212,7 @@ function App() {
           if (!current) return current;
           return {
             ...current,
-            step: "max",
+            step: "await_max",
             startedAt: Date.now(),
             error: error instanceof Error ? error.message : String(error),
           };
@@ -241,9 +228,13 @@ function App() {
     return Math.max(configured, detected, 4);
   }, [channels.length, draftSettings?.sliderTargets.length]);
   const visibleError = actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
-  const calibrationRemainingMs = calibration
-    ? Math.max(CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt), 0)
-    : 0;
+  const calibrationActionBusy =
+    busy !== null && (busy.startsWith("calibrate-") || busy.startsWith("calibrate_"));
+  const calibrationRemainingMs =
+    calibration &&
+    (calibration.step === "capture_min" || calibration.step === "capture_max")
+      ? Math.max(CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt), 0)
+      : 0;
   const calibrationRemainingSeconds = Math.ceil(calibrationRemainingMs / 1000);
 
   async function runAction(name: string, work: () => Promise<void>) {
@@ -332,17 +323,53 @@ function App() {
   }
 
   async function beginMixerCalibration(channelIndex: number) {
-    await runAction(`calibrate-${channelIndex}`, async () => {
-      await api.startMixerCalibration(channelIndex);
-      setCalibration({
-        channelIndex,
-        step: "min",
-        startedAt: Date.now(),
-        result: null,
-        error: null,
-      });
-      setCalibrationTick(Date.now());
+    setCalibration({
+      channelIndex,
+      step: "await_min",
+      startedAt: Date.now(),
+      result: null,
+      error: null,
     });
+    setCalibrationTick(Date.now());
+  }
+
+  async function confirmCalibrationStep() {
+    if (!calibration) {
+      return;
+    }
+
+    if (calibration.step === "await_min") {
+      await runAction(`calibrate-start-${calibration.channelIndex}`, async () => {
+        await api.startMixerCalibration(calibration.channelIndex);
+        setCalibration((current) => {
+          if (!current || current.step !== "await_min") return current;
+          return {
+            ...current,
+            step: "capture_min",
+            startedAt: Date.now(),
+            error: null,
+          };
+        });
+        setCalibrationTick(Date.now());
+      });
+      return;
+    }
+
+    if (calibration.step === "await_max") {
+      await runAction(`calibrate-max-${calibration.channelIndex}`, async () => {
+        await api.advanceMixerCalibrationStage();
+        setCalibration((current) => {
+          if (!current || current.step !== "await_max") return current;
+          return {
+            ...current,
+            step: "capture_max",
+            startedAt: Date.now(),
+            error: null,
+          };
+        });
+        setCalibrationTick(Date.now());
+      });
+    }
   }
 
   async function closeCalibration() {
@@ -581,6 +608,8 @@ function App() {
         <CalibrationOverlay
           state={calibration}
           remainingSeconds={calibrationRemainingSeconds}
+          confirmDisabled={calibrationActionBusy || calibration.step === "saving"}
+          onConfirm={() => void confirmCalibrationStep()}
           onClose={() => void closeCalibration()}
         />
       ) : null}
@@ -823,28 +852,42 @@ function ChannelCard({
 function CalibrationOverlay({
   state,
   remainingSeconds,
+  confirmDisabled,
+  onConfirm,
   onClose,
 }: {
   state: CalibrationState;
   remainingSeconds: number;
+  confirmDisabled: boolean;
+  onConfirm: () => void;
   onClose: () => void;
 }) {
+  const confirmVisible = state.step === "await_min" || state.step === "await_max";
+  const isCapturing = state.step === "capture_min" || state.step === "capture_max";
   const waitingText =
-    state.step === "min"
-      ? "Turn this dial to the lowest point and keep it stable."
-      : state.step === "max"
-        ? "Turn this dial to the highest point and keep it stable."
-        : state.step === "saving"
-          ? "Building adaptive profile from captured samples."
-          : "Calibration profile was saved for this mixer.";
+    state.step === "await_min"
+      ? "Set this dial to minimum, then confirm to start a 5-second stability capture."
+      : state.step === "capture_min"
+        ? "Keep the dial at minimum and do not move it."
+        : state.step === "await_max"
+          ? "Set this dial to maximum, then confirm to start a 5-second stability capture."
+          : state.step === "capture_max"
+            ? "Keep the dial at maximum and do not move it."
+            : state.step === "saving"
+              ? "Building adaptive profile from captured samples."
+              : "Calibration profile was saved for this mixer.";
   const stepLabel =
-    state.step === "min"
-      ? "Step 1 of 2: Minimum capture"
-      : state.step === "max"
-        ? "Step 2 of 2: Maximum capture"
-        : state.step === "saving"
-          ? "Processing profile"
-          : "Calibration complete";
+    state.step === "await_min"
+      ? "Step 1 of 2: Set minimum and confirm"
+      : state.step === "capture_min"
+        ? "Step 1 of 2: Capturing minimum"
+        : state.step === "await_max"
+          ? "Step 2 of 2: Set maximum and confirm"
+          : state.step === "capture_max"
+            ? "Step 2 of 2: Capturing maximum"
+            : state.step === "saving"
+              ? "Processing profile"
+              : "Calibration complete";
 
   return (
     <div className="calibration-cinematic fixed inset-0 z-50">
@@ -861,7 +904,7 @@ function CalibrationOverlay({
             <div className="rounded-2xl border border-white/20 bg-white/5 p-4">
               <p className="text-xs uppercase tracking-[0.24em] text-white/60">Timer</p>
               <p className="mt-2 text-4xl font-semibold text-white">
-                {state.step === "min" || state.step === "max" ? `${remainingSeconds}s` : "--"}
+                {isCapturing ? `${remainingSeconds}s` : "--"}
               </p>
             </div>
             <div className="rounded-2xl border border-white/20 bg-white/5 p-4 md:col-span-2">
@@ -890,10 +933,15 @@ function CalibrationOverlay({
           ) : null}
 
           <div className="mt-8 flex items-center justify-end">
+            {confirmVisible ? (
+              <Button className="mr-2" onClick={onConfirm} disabled={confirmDisabled}>
+                Confirm position
+              </Button>
+            ) : null}
             <Button
               variant={state.step === "done" ? "default" : "outline"}
               onClick={onClose}
-              disabled={state.step === "saving"}
+              disabled={state.step === "saving" || isCapturing}
             >
               {state.step === "done" ? "Finish" : "Cancel"}
             </Button>
