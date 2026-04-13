@@ -1,9 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
+use tokio::sync::broadcast::error::TryRecvError;
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 use crate::audio::backend::AudioDevice;
@@ -17,7 +18,8 @@ use crate::connection::serial_manager::{SerialConnectionConfig, SerialConnection
 use crate::domain::calibration::{calibrate_mixer, map_with_calibration, MixerCalibrationResult};
 use crate::domain::curves::{maybe_exponential, maybe_invert};
 use crate::domain::models::{
-    AppSettings, AudioTargetKind, ButtonValueMode, ChannelRuntimeState, ProfileCollection,
+    AppSettings, AudioTarget, AudioTargetKind, ButtonValueMode, ChannelRuntimeState,
+    ProfileCollection,
 };
 use crate::domain::profiles::ProfileManager;
 use crate::domain::protocol::{ParseOptions, SliderReading};
@@ -97,6 +99,50 @@ struct MixerCalibrationSession {
     max_samples: Vec<f32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct AudioApplyKey {
+    kind: AudioTargetKind,
+    name: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AudioApplyState {
+    level: f32,
+    muted: bool,
+}
+
+#[derive(Debug, Default)]
+struct AudioApplyCache {
+    targets: HashMap<AudioApplyKey, AudioApplyState>,
+}
+
+impl AudioApplyCache {
+    fn should_apply(&self, target: &AudioTarget, level: f32, muted: bool) -> bool {
+        let key = audio_apply_key(target);
+        let Some(previous) = self.targets.get(&key) else {
+            return true;
+        };
+
+        previous.muted != muted || (previous.level - level).abs() >= AUDIO_APPLY_EPSILON
+    }
+
+    fn record(&mut self, target: &AudioTarget, level: f32, muted: bool) {
+        self.targets.insert(
+            audio_apply_key(target),
+            AudioApplyState {
+                level: level.clamp(0.0, 1.0),
+                muted,
+            },
+        );
+    }
+
+    fn clear(&mut self) {
+        self.targets.clear();
+    }
+}
+
+const AUDIO_APPLY_EPSILON: f32 = 0.004;
+
 #[derive(Debug)]
 pub struct RuntimeState<R: Runtime> {
     app: AppHandle<R>,
@@ -108,6 +154,7 @@ pub struct RuntimeState<R: Runtime> {
     serial_manager: Mutex<SerialConnectionManager>,
     event_tx: broadcast::Sender<HardwareEvent>,
     audio_service: AudioService<PlatformBackend>,
+    audio_apply_cache: Mutex<AudioApplyCache>,
     serial_connected: RwLock<bool>,
     serial_error: RwLock<Option<String>>,
     last_frame_status_emit: Mutex<Option<Instant>>,
@@ -138,6 +185,7 @@ impl<R: Runtime> RuntimeState<R> {
             serial_manager: Mutex::new(SerialConnectionManager::new(event_tx.clone())),
             event_tx,
             audio_service: AudioService::new(backend),
+            audio_apply_cache: Mutex::new(AudioApplyCache::default()),
             serial_connected: RwLock::new(false),
             serial_error: RwLock::new(None),
             last_frame_status_emit: Mutex::new(None),
@@ -150,7 +198,28 @@ impl<R: Runtime> RuntimeState<R> {
         let mut rx = runtime.event_tx.subscribe();
         tauri::async_runtime::spawn(async move {
             while let Ok(event) = rx.recv().await {
-                runtime.handle_event(event).await;
+                match event {
+                    HardwareEvent::Frame(mut frame) => {
+                        let mut deferred_events = Vec::new();
+                        loop {
+                            match rx.try_recv() {
+                                Ok(HardwareEvent::Frame(next_frame)) => {
+                                    frame = next_frame;
+                                }
+                                Ok(other) => deferred_events.push(other),
+                                Err(TryRecvError::Empty) => break,
+                                Err(TryRecvError::Lagged(_)) => continue,
+                                Err(TryRecvError::Closed) => return,
+                            }
+                        }
+
+                        runtime.handle_event(HardwareEvent::Frame(frame)).await;
+                        for deferred in deferred_events {
+                            runtime.handle_event(deferred).await;
+                        }
+                    }
+                    other => runtime.handle_event(other).await,
+                }
             }
         });
     }
@@ -199,6 +268,7 @@ impl<R: Runtime> RuntimeState<R> {
             let mut guard = self.settings.write().await;
             *guard = settings.clone();
         }
+        self.audio_apply_cache.lock().await.clear();
 
         {
             let mut profiles = self.profiles.write().await;
@@ -508,6 +578,7 @@ impl<R: Runtime> RuntimeState<R> {
         self.audio_service
             .apply_channel_targets(&targets, level, muted, &mapped, &excluded)
             .map_err(|err| err.to_string())?;
+        self.record_applied_targets(&targets, level, muted).await;
         drop(channels);
         self.emit_runtime_update().await;
         Ok(())
@@ -659,15 +730,14 @@ impl<R: Runtime> RuntimeState<R> {
                 .cloned()
                 .unwrap_or_default();
             if !targets.is_empty() {
-                self.audio_service
-                    .apply_channel_targets(
-                        &targets,
-                        channel.smoothed_level,
-                        effective_mute,
-                        &mapped,
-                        &excluded,
-                    )
-                    .map_err(|err| err.to_string())?;
+                self.apply_channel_targets_if_changed(
+                    &targets,
+                    channel.smoothed_level,
+                    effective_mute,
+                    &mapped,
+                    &excluded,
+                )
+                .await?;
             }
         }
 
@@ -709,6 +779,48 @@ impl<R: Runtime> RuntimeState<R> {
         let snapshot = self.status_snapshot().await;
         let _ = self.app.emit("runtime://status", &snapshot);
     }
+
+    async fn apply_channel_targets_if_changed(
+        &self,
+        targets: &[AudioTarget],
+        level: f32,
+        muted: bool,
+        mapped_processes: &HashSet<String>,
+        excluded_from_unmapped: &HashSet<String>,
+    ) -> Result<(), String> {
+        let targets_to_apply = {
+            let cache = self.audio_apply_cache.lock().await;
+            targets
+                .iter()
+                .filter(|target| cache.should_apply(target, level, muted))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+
+        if targets_to_apply.is_empty() {
+            return Ok(());
+        }
+
+        self.audio_service
+            .apply_channel_targets(
+                &targets_to_apply,
+                level,
+                muted,
+                mapped_processes,
+                excluded_from_unmapped,
+            )
+            .map_err(|err| err.to_string())?;
+        self.record_applied_targets(&targets_to_apply, level, muted)
+            .await;
+        Ok(())
+    }
+
+    async fn record_applied_targets(&self, targets: &[AudioTarget], level: f32, muted: bool) {
+        let mut cache = self.audio_apply_cache.lock().await;
+        for target in targets {
+            cache.record(target, level, muted);
+        }
+    }
 }
 
 fn ensure_channel(channels: &mut Vec<ChannelRuntimeState>, index: usize) {
@@ -736,6 +848,13 @@ fn mapped_process_targets(settings: &AppSettings) -> HashSet<String> {
 
 fn excluded_processes(settings: &AppSettings) -> HashSet<String> {
     settings.excluded_from_unmapped.iter().cloned().collect()
+}
+
+fn audio_apply_key(target: &AudioTarget) -> AudioApplyKey {
+    AudioApplyKey {
+        kind: target.kind,
+        name: target.name.trim().to_ascii_lowercase(),
+    }
 }
 
 fn icon_letter_for_process(process_name: &str) -> String {
@@ -1062,11 +1181,42 @@ pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
 
 #[cfg(test)]
 mod tests {
-    use super::icon_letter_for_process;
+    use crate::domain::models::{AudioTarget, AudioTargetKind};
+
+    use super::{audio_apply_key, icon_letter_for_process, AudioApplyCache};
 
     #[test]
     fn icon_letter_uses_first_alnum_char() {
         assert_eq!(icon_letter_for_process("brave.exe"), "B");
         assert_eq!(icon_letter_for_process("_spotify"), "S");
+    }
+
+    #[test]
+    fn audio_apply_cache_suppresses_tiny_level_changes() {
+        let mut cache = AudioApplyCache::default();
+        let target = AudioTarget {
+            kind: AudioTargetKind::Process,
+            name: "Spotify.exe".to_string(),
+        };
+
+        assert!(cache.should_apply(&target, 0.5, false));
+        cache.record(&target, 0.5, false);
+        assert!(!cache.should_apply(&target, 0.502, false));
+        assert!(cache.should_apply(&target, 0.51, false));
+        assert!(cache.should_apply(&target, 0.502, true));
+    }
+
+    #[test]
+    fn audio_apply_key_normalizes_process_names() {
+        let left = AudioTarget {
+            kind: AudioTargetKind::Process,
+            name: "Spotify.exe".to_string(),
+        };
+        let right = AudioTarget {
+            kind: AudioTargetKind::Process,
+            name: " spotify.EXE ".to_string(),
+        };
+
+        assert_eq!(audio_apply_key(&left), audio_apply_key(&right));
     }
 }
