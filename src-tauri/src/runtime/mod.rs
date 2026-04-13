@@ -4,7 +4,6 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::{broadcast, Mutex, RwLock};
-use tokio_serial::SerialPortBuilderExt;
 
 use crate::audio::backend::AudioBackend;
 use crate::audio::backend::AudioDevice;
@@ -157,6 +156,7 @@ impl<R: Runtime> RuntimeState<R> {
     pub async fn save_settings(&self, settings: AppSettings) -> Result<(), String> {
         let mut settings = settings;
         settings.sanitize_serial_only();
+        let previous_start_on_boot = self.settings.read().await.start_on_boot;
         {
             let mut guard = self.settings.write().await;
             *guard = settings.clone();
@@ -173,10 +173,12 @@ impl<R: Runtime> RuntimeState<R> {
             .save_settings(&settings)
             .map_err(|err| err.to_string())?;
 
-        if let Err(err) = self.sync_autostart(settings.start_on_boot) {
-            // Autostart integration can fail on some Windows setups (missing startup link
-            // target, race during install/update). Settings persistence must still succeed.
-            tauri_plugin_log::log::warn!("autostart sync failed: {err}");
+        if previous_start_on_boot != settings.start_on_boot {
+            if let Err(err) = self.sync_autostart(settings.start_on_boot) {
+                // Autostart integration can fail on some Windows setups (missing startup link
+                // target, race during install/update). Settings persistence must still succeed.
+                tauri_plugin_log::log::warn!("autostart sync failed: {err}");
+            }
         }
         self.emit_runtime_update().await;
         Ok(())
@@ -254,42 +256,30 @@ impl<R: Runtime> RuntimeState<R> {
         let configured_port = settings.serial.com_port.clone();
         let baud_rate = settings.serial.baud_rate;
 
-        let mut candidates = Vec::new();
-        if let Some(port) = configured_port.clone() {
-            candidates.push(port);
-        }
-        for port in &available_ports {
-            if !candidates.iter().any(|candidate| candidate == port) {
-                candidates.push(port.clone());
+        let port_name = match configured_port {
+            Some(port) if available_ports.iter().any(|current| current == &port) => port,
+            Some(_) if available_ports.len() == 1 => available_ports[0].clone(),
+            Some(missing_port) => {
+                return Err(format!(
+                    "selected serial port `{missing_port}` is not available; detected ports: {}",
+                    if available_ports.is_empty() {
+                        "<none>".to_string()
+                    } else {
+                        available_ports.join(", ")
+                    }
+                ));
             }
-        }
-
-        if candidates.is_empty() {
-            return Err("no serial ports detected".to_string());
-        }
-
-        let mut chosen_port: Option<String> = None;
-        let mut probe_errors = Vec::new();
-
-        for candidate in &candidates {
-            let probe_result = tokio_serial::new(candidate, baud_rate).open_native_async();
-            match probe_result {
-                Ok(serial) => {
-                    drop(serial);
-                    chosen_port = Some(candidate.clone());
-                    break;
-                }
-                Err(err) => {
-                    probe_errors.push(format!("{candidate}: {err}"));
-                }
+            None if available_ports.len() == 1 => available_ports[0].clone(),
+            None => {
+                return Err(format!(
+                    "missing serial port; detected ports: {}",
+                    if available_ports.is_empty() {
+                        "<none>".to_string()
+                    } else {
+                        available_ports.join(", ")
+                    }
+                ));
             }
-        }
-
-        let Some(port_name) = chosen_port else {
-            return Err(format!(
-                "unable to open any serial port (baud {baud_rate}). tried: {}",
-                probe_errors.join("; ")
-            ));
         };
 
         if settings.serial.com_port.as_ref() != Some(&port_name) {
@@ -425,7 +415,14 @@ impl<R: Runtime> RuntimeState<R> {
             }
             HardwareEvent::Disconnected(ConnectionKind::Serial, reason) => {
                 *self.serial_connected.write().await = false;
-                *self.serial_error.write().await = Some(reason);
+                let hint = if reason.to_lowercase().contains("odmowa dostępu")
+                    || reason.to_lowercase().contains("access is denied")
+                {
+                    format!("{reason}. Zamknij inne aplikacje używające COM (np. Arduino IDE/Serial Monitor) i spróbuj ponownie.")
+                } else {
+                    reason
+                };
+                *self.serial_error.write().await = Some(hint);
             }
             HardwareEvent::Frame(frame) => {
                 let _ = self.apply_frame(frame).await;
