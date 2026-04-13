@@ -13,20 +13,13 @@ use crate::audio::windows_backend::WindowsAudioBackend;
 use crate::audio::{mock::MockAudioBackend, service::AudioService as _};
 use crate::connection::events::{ConnectionKind, HardwareEvent};
 use crate::connection::serial_manager::{SerialConnectionConfig, SerialConnectionManager};
-use crate::domain::curves::{maybe_exponential, maybe_invert, smooth_step};
+use crate::domain::curves::{maybe_exponential, maybe_invert};
 use crate::domain::models::{
     AppSettings, AudioTargetKind, ButtonValueMode, ChannelRuntimeState, ProfileCollection,
 };
 use crate::domain::profiles::ProfileManager;
 use crate::domain::protocol::{ParseOptions, SliderReading};
 use crate::persistence::AppPersistence;
-
-const EDGE_SNAP_MIN: f32 = 0.015;
-const EDGE_SNAP_MIN_HOLD: f32 = 0.030;
-const EDGE_SNAP_MAX: f32 = 0.985;
-const EDGE_SNAP_MAX_HOLD: f32 = 0.970;
-const JITTER_AMPLITUDE: f32 = 0.006;
-const FAST_JUMP_DELTA: f32 = 0.08;
 
 #[cfg(windows)]
 type PlatformBackend = WindowsAudioBackend;
@@ -63,9 +56,17 @@ pub struct BootstrapState {
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioTargetCatalog {
-    pub running_processes: Vec<String>,
+    pub running_processes: Vec<ProcessCatalogItem>,
     pub input_devices: Vec<AudioDevice>,
     pub output_devices: Vec<AudioDevice>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessCatalogItem {
+    pub process_name: String,
+    pub window_title: String,
+    pub icon_letter: String,
 }
 
 #[derive(Debug)]
@@ -316,13 +317,14 @@ impl<R: Runtime> RuntimeState<R> {
     }
 
     pub async fn audio_target_catalog(&self) -> Result<AudioTargetCatalog, String> {
-        let running_processes = match self.audio_service.list_running_processes() {
+        let raw_processes = match self.audio_service.list_running_processes() {
             Ok(processes) => processes,
             Err(err) => {
                 tauri_plugin_log::log::warn!("running process list failed: {err}");
                 Vec::new()
             }
         };
+        let running_processes = build_process_catalog_items(raw_processes);
         let input_devices = match self.audio_service.list_input_devices() {
             Ok(devices) => devices,
             Err(err) => {
@@ -480,21 +482,7 @@ impl<R: Runtime> RuntimeState<R> {
                         settings.use_exponential_volume,
                         settings.exponential_volume_factor,
                     );
-                    next_level = filter_spike_with_median(channel, next_level);
-                    next_level = normalize_edges_with_hysteresis(channel.level, next_level);
-                    let previous_level = channel.level;
-
-                    if settings.disable_smoothing {
-                        channel.smoothed_level = next_level;
-                    } else {
-                        channel.smoothed_level = smooth_channel_level(
-                            channel.smoothed_level,
-                            previous_level,
-                            next_level,
-                        );
-                    }
-                    channel.smoothed_level =
-                        normalize_edges_with_hysteresis(channel.smoothed_level, channel.smoothed_level);
+                    channel.smoothed_level = next_level;
                     channel.level = next_level;
                 }
             }
@@ -554,48 +542,144 @@ fn excluded_processes(settings: &AppSettings) -> HashSet<String> {
     settings.excluded_from_unmapped.iter().cloned().collect()
 }
 
-fn normalize_edges_with_hysteresis(previous: f32, value: f32) -> f32 {
-    if previous <= 0.0 && value <= EDGE_SNAP_MIN_HOLD {
-        0.0
-    } else if previous >= 1.0 && value >= EDGE_SNAP_MAX_HOLD {
-        1.0
-    } else if value <= EDGE_SNAP_MIN {
-        0.0
-    } else if value >= EDGE_SNAP_MAX {
-        1.0
-    } else {
-        value.clamp(0.0, 1.0)
-    }
+fn icon_letter_for_process(process_name: &str) -> String {
+    process_name
+        .chars()
+        .find(|ch| ch.is_ascii_alphanumeric())
+        .map(|ch| ch.to_ascii_uppercase().to_string())
+        .unwrap_or_else(|| "?".to_string())
 }
 
-fn smooth_channel_level(previous_smoothed: f32, previous_level: f32, next_level: f32) -> f32 {
-    let target_delta = (next_level - previous_smoothed).abs();
-    let raw_delta = (next_level - previous_level).abs();
+#[cfg(windows)]
+fn build_process_catalog_items(raw_processes: Vec<String>) -> Vec<ProcessCatalogItem> {
+    let windows = list_main_window_processes();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut items = Vec::new();
 
-    if raw_delta <= JITTER_AMPLITUDE && target_delta <= (JITTER_AMPLITUDE * 2.0) {
-        return previous_smoothed;
+    for window in windows {
+        let key = window.process_name.to_ascii_lowercase();
+        if seen.insert(key) {
+            items.push(ProcessCatalogItem {
+                process_name: window.process_name.clone(),
+                window_title: window.window_title,
+                icon_letter: icon_letter_for_process(&window.process_name),
+            });
+        }
     }
 
-    if target_delta >= FAST_JUMP_DELTA {
-        return next_level;
+    for process_name in raw_processes {
+        let key = process_name.to_ascii_lowercase();
+        if seen.insert(key) {
+            items.push(ProcessCatalogItem {
+                window_title: process_name.clone(),
+                icon_letter: icon_letter_for_process(&process_name),
+                process_name,
+            });
+        }
     }
 
-    let alpha = if target_delta >= 0.03 { 0.72 } else { 0.50 };
-    smooth_step(previous_smoothed, next_level, alpha)
+    items
 }
 
-fn filter_spike_with_median(channel: &mut ChannelRuntimeState, value: f32) -> f32 {
-    let cursor = channel.recent_levels_cursor as usize;
-    channel.recent_levels[cursor] = value;
-    channel.recent_levels_cursor = ((cursor + 1) % 3) as u8;
-    if channel.recent_levels_count < 3 {
-        channel.recent_levels_count += 1;
-        return value;
+#[cfg(not(windows))]
+fn build_process_catalog_items(raw_processes: Vec<String>) -> Vec<ProcessCatalogItem> {
+    raw_processes
+        .into_iter()
+        .map(|process_name| ProcessCatalogItem {
+            window_title: process_name.clone(),
+            icon_letter: icon_letter_for_process(&process_name),
+            process_name,
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+#[derive(Debug, Clone)]
+struct MainWindowProcess {
+    process_name: String,
+    window_title: String,
+}
+
+#[cfg(windows)]
+fn list_main_window_processes() -> Vec<MainWindowProcess> {
+    use std::path::Path;
+    use windows::core::{BOOL, PWSTR};
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    unsafe extern "system" fn enum_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let entries = &mut *(lparam.0 as *mut Vec<MainWindowProcess>);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return BOOL(1);
+        }
+
+        let mut buffer = vec![0u16; len as usize + 1];
+        let written = GetWindowTextW(hwnd, &mut buffer);
+        if written <= 0 {
+            return BOOL(1);
+        }
+        let title = String::from_utf16_lossy(&buffer[..written as usize])
+            .trim()
+            .to_string();
+        if title.is_empty() {
+            return BOOL(1);
+        }
+
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return BOOL(1);
+        }
+
+        let process_name = {
+            let handle = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(h) => h,
+                Err(_) => return BOOL(1),
+            };
+            let mut size = 1024u32;
+            let mut path_buf = vec![0u16; size as usize];
+            let ok = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(path_buf.as_mut_ptr()),
+                &mut size,
+            )
+            .is_ok();
+            let _ = windows::Win32::Foundation::CloseHandle(handle);
+            if !ok || size == 0 {
+                return BOOL(1);
+            }
+            let full_path = String::from_utf16_lossy(&path_buf[..size as usize]);
+            let Some(file_name) = Path::new(&full_path).file_name() else {
+                return BOOL(1);
+            };
+            file_name.to_string_lossy().to_string()
+        };
+
+        entries.push(MainWindowProcess {
+            process_name,
+            window_title: title,
+        });
+        BOOL(1)
     }
 
-    let mut sorted = channel.recent_levels;
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    sorted[1]
+    let mut entries = Vec::new();
+    unsafe {
+        let _ = EnumWindows(
+            Some(enum_window),
+            LPARAM((&mut entries as *mut Vec<MainWindowProcess>) as isize),
+        );
+    }
+    entries
 }
 
 pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
@@ -608,39 +692,11 @@ pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_spike_with_median, normalize_edges_with_hysteresis, smooth_channel_level};
-    use crate::domain::models::ChannelRuntimeState;
+    use super::icon_letter_for_process;
 
     #[test]
-    fn snaps_both_edges() {
-        assert_eq!(normalize_edges_with_hysteresis(0.5, 0.01), 0.0);
-        assert_eq!(normalize_edges_with_hysteresis(0.5, 0.99), 1.0);
-    }
-
-    #[test]
-    fn edge_hysteresis_holds_extremes() {
-        assert_eq!(normalize_edges_with_hysteresis(1.0, 0.98), 1.0);
-        assert_eq!(normalize_edges_with_hysteresis(0.0, 0.02), 0.0);
-    }
-
-    #[test]
-    fn jitter_near_stable_value_is_ignored() {
-        let next = smooth_channel_level(0.50, 0.499, 0.503);
-        assert!((next - 0.50).abs() < 0.0001);
-    }
-
-    #[test]
-    fn large_jump_is_applied_immediately() {
-        let next = smooth_channel_level(0.20, 0.22, 0.95);
-        assert!((next - 0.95).abs() < 0.0001);
-    }
-
-    #[test]
-    fn median_filter_rejects_single_spike() {
-        let mut channel = ChannelRuntimeState::new(0);
-        assert!((filter_spike_with_median(&mut channel, 0.01) - 0.01).abs() < 0.0001);
-        assert!((filter_spike_with_median(&mut channel, 0.01) - 0.01).abs() < 0.0001);
-        assert!((filter_spike_with_median(&mut channel, 1.0) - 1.0).abs() < 0.0001);
-        assert!((filter_spike_with_median(&mut channel, 0.01) - 0.01).abs() < 0.0001);
+    fn icon_letter_uses_first_alnum_char() {
+        assert_eq!(icon_letter_for_process("brave.exe"), "B");
+        assert_eq!(icon_letter_for_process("_spotify"), "S");
     }
 }

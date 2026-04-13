@@ -239,9 +239,6 @@ pub struct ChannelRuntimeState {
     pub smoothed_level: f32,
     pub is_muted: bool,
     pub is_inline_muted: bool,
-    pub recent_levels: [f32; 3],
-    pub recent_levels_count: u8,
-    pub recent_levels_cursor: u8,
 }
 
 impl ChannelRuntimeState {
@@ -252,9 +249,6 @@ impl ChannelRuntimeState {
             smoothed_level: 0.0,
             is_muted: false,
             is_inline_muted: false,
-            recent_levels: [0.0, 0.0, 0.0],
-            recent_levels_count: 0,
-            recent_levels_cursor: 0,
         }
     }
 }
