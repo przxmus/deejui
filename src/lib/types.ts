@@ -27,6 +27,17 @@ export interface AudioTarget {
   name: string;
 }
 
+export interface AudioDevice {
+  id: string;
+  name: string;
+}
+
+export interface AudioTargetCatalog {
+  runningProcesses: string[];
+  inputDevices: AudioDevice[];
+  outputDevices: AudioDevice[];
+}
+
 export interface ButtonMapping {
   buttonIndex: number;
   action: ButtonAction;

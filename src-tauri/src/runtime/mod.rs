@@ -6,6 +6,7 @@ use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::{broadcast, Mutex, RwLock};
 
 use crate::audio::backend::AudioBackend;
+use crate::audio::backend::AudioDevice;
 use crate::audio::service::AudioService;
 #[cfg(not(windows))]
 use crate::audio::{mock::MockAudioBackend, service::AudioService as _};
@@ -52,6 +53,14 @@ pub struct BootstrapState {
     pub settings: AppSettings,
     pub profiles: ProfileCollection,
     pub status: RuntimeStatusSnapshot,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioTargetCatalog {
+    pub running_processes: Vec<String>,
+    pub input_devices: Vec<AudioDevice>,
+    pub output_devices: Vec<AudioDevice>,
 }
 
 #[derive(Debug)]
@@ -231,6 +240,11 @@ impl<R: Runtime> RuntimeState<R> {
 
     pub async fn connect_serial(&self) -> Result<(), String> {
         let settings = self.settings.read().await.clone();
+        let observed_slider_count = self.channels.read().await.len();
+        let expected_slider_count = settings
+            .slider_targets
+            .len()
+            .max(observed_slider_count);
         let port_name = settings
             .serial
             .com_port
@@ -238,7 +252,11 @@ impl<R: Runtime> RuntimeState<R> {
             .ok_or_else(|| "missing serial port name".to_string())?;
         let parse_options = ParseOptions {
             button_mode: settings.serial.button_value_mode,
-            expected_slider_count: Some(settings.slider_targets.len()),
+            expected_slider_count: if expected_slider_count == 0 {
+                None
+            } else {
+                Some(expected_slider_count)
+            },
         };
 
         let config = SerialConnectionConfig {
@@ -252,6 +270,27 @@ impl<R: Runtime> RuntimeState<R> {
         self.serial_manager.lock().await.start(config);
         self.emit_runtime_update().await;
         Ok(())
+    }
+
+    pub async fn audio_target_catalog(&self) -> Result<AudioTargetCatalog, String> {
+        let running_processes = self
+            .audio_service
+            .list_running_processes()
+            .map_err(|err| err.to_string())?;
+        let input_devices = self
+            .audio_service
+            .list_input_devices()
+            .map_err(|err| err.to_string())?;
+        let output_devices = self
+            .audio_service
+            .list_output_devices()
+            .map_err(|err| err.to_string())?;
+
+        Ok(AudioTargetCatalog {
+            running_processes,
+            input_devices,
+            output_devices,
+        })
     }
 
     pub async fn disconnect_serial(&self) {

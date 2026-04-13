@@ -5,22 +5,24 @@ pub mod persistence;
 pub mod runtime;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
 use crate::domain::models::{AppSettings, AudioTarget, ProfileCollection};
 use crate::domain::profiles::ProfileManager;
 use crate::persistence::AppPersistence;
-use crate::runtime::{BootstrapState, RuntimeState, RuntimeStatusSnapshot};
+use crate::runtime::{AudioTargetCatalog, BootstrapState, RuntimeState, RuntimeStatusSnapshot};
 
 type DesktopRuntimeState = RuntimeState<tauri::Wry>;
 
 struct SharedAppState {
     runtime: Arc<DesktopRuntimeState>,
+    allow_exit: AtomicBool,
 }
 
 #[tauri::command]
@@ -95,6 +97,13 @@ async fn cmd_disconnect_serial(state: tauri::State<'_, SharedAppState>) -> Resul
 }
 
 #[tauri::command]
+async fn cmd_list_audio_target_catalog(
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<AudioTargetCatalog, String> {
+    state.runtime.audio_target_catalog().await
+}
+
+#[tauri::command]
 async fn cmd_set_channel_mute(
     state: tauri::State<'_, SharedAppState>,
     channel_index: usize,
@@ -155,8 +164,8 @@ fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("DeeJ UI")
-        .inner_size(1280.0, 840.0)
-        .min_inner_size(1000.0, 700.0)
+        .inner_size(1440.0, 810.0)
+        .min_inner_size(1152.0, 648.0)
         .build()?;
     Ok(())
 }
@@ -173,7 +182,12 @@ fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             "open" => {
                 let _ = ensure_main_window(app);
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                if let Some(state) = app.try_state::<SharedAppState>() {
+                    state.allow_exit.store(true, Ordering::SeqCst);
+                }
+                app.exit(0)
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -194,7 +208,7 @@ fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(tauri_plugin_log::log::LevelFilter::Info)
@@ -224,6 +238,7 @@ pub fn run() {
 
             app.manage(SharedAppState {
                 runtime: Arc::clone(&runtime),
+                allow_exit: AtomicBool::new(false),
             });
 
             create_tray(&app_handle)?;
@@ -244,6 +259,7 @@ pub fn run() {
             cmd_delete_profile,
             cmd_rename_profile,
             cmd_list_serial_ports,
+            cmd_list_audio_target_catalog,
             cmd_connect_serial,
             cmd_disconnect_serial,
             cmd_set_channel_mute,
@@ -251,6 +267,16 @@ pub fn run() {
             cmd_apply_virtual_slider_values,
             cmd_show_main_window
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { api, .. } = event {
+            if let Some(state) = app_handle.try_state::<SharedAppState>() {
+                if !state.allow_exit.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                }
+            }
+        }
+    });
 }

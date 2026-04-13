@@ -91,6 +91,10 @@ struct Layout {
 }
 
 fn detect_layout(values: &[f32], options: ParseOptions) -> Layout {
+    if let Some(fixed_slider_count) = options.expected_slider_count.filter(|count| *count > 0) {
+        return split_with_fixed_slider_count(values, fixed_slider_count, options.button_mode);
+    }
+
     let extended_button_indices: Vec<usize> = values
         .iter()
         .enumerate()
@@ -111,6 +115,53 @@ fn detect_layout(values: &[f32], options: ParseOptions) -> Layout {
         ButtonValueMode::LegacyBinary => split_by_legacy_buttons(values, options.expected_slider_count),
         ButtonValueMode::Auto => split_auto(values, options.expected_slider_count),
         ButtonValueMode::Extended => split_by_extended_buttons(values),
+    }
+}
+
+fn split_with_fixed_slider_count(
+    values: &[f32],
+    slider_count: usize,
+    button_mode: ButtonValueMode,
+) -> Layout {
+    let slider_end = slider_count.min(values.len());
+    let mut slider_indices: Vec<usize> = (0..slider_end).collect();
+    let remainder: Vec<usize> = (slider_end..values.len()).collect();
+
+    if remainder.is_empty() {
+        return Layout {
+            slider_indices,
+            button_indices: Vec::new(),
+        };
+    }
+
+    match button_mode {
+        ButtonValueMode::Extended => Layout {
+            slider_indices,
+            button_indices: remainder,
+        },
+        ButtonValueMode::LegacyBinary => Layout {
+            slider_indices,
+            button_indices: remainder,
+        },
+        ButtonValueMode::Auto => {
+            let looks_like_button_segment = remainder.iter().all(|index| {
+                let value = values[*index];
+                is_binary(value) || value >= EXTENDED_BUTTON_MIN
+            });
+
+            if looks_like_button_segment {
+                Layout {
+                    slider_indices,
+                    button_indices: remainder,
+                }
+            } else {
+                slider_indices.extend(remainder);
+                Layout {
+                    slider_indices,
+                    button_indices: Vec::new(),
+                }
+            }
+        }
     }
 }
 
@@ -155,8 +206,11 @@ fn split_by_legacy_buttons(values: &[f32], expected_slider_count: Option<usize>)
         split_index -= 1;
     }
 
-    // Only treat a trailing binary run as buttons if there is at least one non-binary value before it.
-    if split_index < values.len() && split_index > 0 {
+    // Only treat a trailing binary run as buttons if there is at least one non-binary
+    // value before it and at least two trailing values. A single trailing 0/1 is
+    // often just a real slider edge case, not a button payload.
+    let trailing_count = values.len().saturating_sub(split_index);
+    if split_index < values.len() && split_index > 0 && trailing_count >= 2 {
         for idx in 0..values.len() {
             if idx < split_index {
                 slider_indices.push(idx);
@@ -325,6 +379,55 @@ mod tests {
                 ButtonReading {
                     index: 1,
                     pressed: true
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn fixed_slider_count_prevents_zero_values_from_being_reordered() {
+        let parsed = parse_serial_frame(
+            "0|1023|0|10|20",
+            ParseOptions {
+                button_mode: ButtonValueMode::Auto,
+                expected_slider_count: Some(5),
+            },
+        )
+        .expect("parses");
+
+        assert_eq!(parsed.sliders.len(), 5);
+        assert!(parsed.buttons.is_empty());
+        assert_eq!(
+            parsed.sliders[0],
+            SliderReading::Level {
+                normalized: 0.0,
+                raw: 0.0
+            }
+        );
+    }
+
+    #[test]
+    fn fixed_slider_count_splits_appended_legacy_buttons() {
+        let parsed = parse_serial_frame(
+            "400|500|600|1|0",
+            ParseOptions {
+                button_mode: ButtonValueMode::Auto,
+                expected_slider_count: Some(3),
+            },
+        )
+        .expect("parses");
+
+        assert_eq!(parsed.sliders.len(), 3);
+        assert_eq!(
+            parsed.buttons,
+            vec![
+                ButtonReading {
+                    index: 0,
+                    pressed: true
+                },
+                ButtonReading {
+                    index: 1,
+                    pressed: false
                 }
             ]
         );

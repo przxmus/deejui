@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type {
+  AudioTargetCatalog,
   AppSettings,
   AudioTarget,
   BootstrapState,
@@ -21,6 +22,10 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
 
 export async function listSerialPorts(): Promise<string[]> {
   return invoke<string[]>("cmd_list_serial_ports");
+}
+
+export async function listAudioTargetCatalog(): Promise<AudioTargetCatalog> {
+  return invoke<AudioTargetCatalog>("cmd_list_audio_target_catalog");
 }
 
 export async function connectSerial(): Promise<void> {

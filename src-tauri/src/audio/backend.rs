@@ -3,7 +3,8 @@ use std::fmt::{Display, Formatter};
 
 use crate::domain::models::ButtonAction;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AudioDevice {
     pub id: String,
     pub name: String,
