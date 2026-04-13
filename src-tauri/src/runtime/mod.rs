@@ -22,7 +22,9 @@ use crate::domain::protocol::{ParseOptions, SliderReading};
 use crate::persistence::AppPersistence;
 
 const EDGE_SNAP_MIN: f32 = 0.015;
+const EDGE_SNAP_MIN_HOLD: f32 = 0.030;
 const EDGE_SNAP_MAX: f32 = 0.985;
+const EDGE_SNAP_MAX_HOLD: f32 = 0.970;
 const JITTER_AMPLITUDE: f32 = 0.006;
 const FAST_JUMP_DELTA: f32 = 0.08;
 
@@ -478,7 +480,8 @@ impl<R: Runtime> RuntimeState<R> {
                         settings.use_exponential_volume,
                         settings.exponential_volume_factor,
                     );
-                    next_level = normalize_edges(next_level);
+                    next_level = filter_spike_with_median(channel, next_level);
+                    next_level = normalize_edges_with_hysteresis(channel.level, next_level);
                     let previous_level = channel.level;
 
                     if settings.disable_smoothing {
@@ -490,7 +493,8 @@ impl<R: Runtime> RuntimeState<R> {
                             next_level,
                         );
                     }
-                    channel.smoothed_level = normalize_edges(channel.smoothed_level);
+                    channel.smoothed_level =
+                        normalize_edges_with_hysteresis(channel.smoothed_level, channel.smoothed_level);
                     channel.level = next_level;
                 }
             }
@@ -550,8 +554,12 @@ fn excluded_processes(settings: &AppSettings) -> HashSet<String> {
     settings.excluded_from_unmapped.iter().cloned().collect()
 }
 
-fn normalize_edges(value: f32) -> f32 {
-    if value <= EDGE_SNAP_MIN {
+fn normalize_edges_with_hysteresis(previous: f32, value: f32) -> f32 {
+    if previous <= 0.0 && value <= EDGE_SNAP_MIN_HOLD {
+        0.0
+    } else if previous >= 1.0 && value >= EDGE_SNAP_MAX_HOLD {
+        1.0
+    } else if value <= EDGE_SNAP_MIN {
         0.0
     } else if value >= EDGE_SNAP_MAX {
         1.0
@@ -576,6 +584,20 @@ fn smooth_channel_level(previous_smoothed: f32, previous_level: f32, next_level:
     smooth_step(previous_smoothed, next_level, alpha)
 }
 
+fn filter_spike_with_median(channel: &mut ChannelRuntimeState, value: f32) -> f32 {
+    let cursor = channel.recent_levels_cursor as usize;
+    channel.recent_levels[cursor] = value;
+    channel.recent_levels_cursor = ((cursor + 1) % 3) as u8;
+    if channel.recent_levels_count < 3 {
+        channel.recent_levels_count += 1;
+        return value;
+    }
+
+    let mut sorted = channel.recent_levels;
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    sorted[1]
+}
+
 pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
     match value {
         "legacy_binary" => ButtonValueMode::LegacyBinary,
@@ -586,12 +608,19 @@ pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_edges, smooth_channel_level};
+    use super::{filter_spike_with_median, normalize_edges_with_hysteresis, smooth_channel_level};
+    use crate::domain::models::ChannelRuntimeState;
 
     #[test]
     fn snaps_both_edges() {
-        assert_eq!(normalize_edges(0.01), 0.0);
-        assert_eq!(normalize_edges(0.99), 1.0);
+        assert_eq!(normalize_edges_with_hysteresis(0.5, 0.01), 0.0);
+        assert_eq!(normalize_edges_with_hysteresis(0.5, 0.99), 1.0);
+    }
+
+    #[test]
+    fn edge_hysteresis_holds_extremes() {
+        assert_eq!(normalize_edges_with_hysteresis(1.0, 0.98), 1.0);
+        assert_eq!(normalize_edges_with_hysteresis(0.0, 0.02), 0.0);
     }
 
     #[test]
@@ -604,5 +633,14 @@ mod tests {
     fn large_jump_is_applied_immediately() {
         let next = smooth_channel_level(0.20, 0.22, 0.95);
         assert!((next - 0.95).abs() < 0.0001);
+    }
+
+    #[test]
+    fn median_filter_rejects_single_spike() {
+        let mut channel = ChannelRuntimeState::new(0);
+        assert!((filter_spike_with_median(&mut channel, 0.01) - 0.01).abs() < 0.0001);
+        assert!((filter_spike_with_median(&mut channel, 0.01) - 0.01).abs() < 0.0001);
+        assert!((filter_spike_with_median(&mut channel, 1.0) - 1.0).abs() < 0.0001);
+        assert!((filter_spike_with_median(&mut channel, 0.01) - 0.01).abs() < 0.0001);
     }
 }
