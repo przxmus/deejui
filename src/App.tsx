@@ -544,7 +544,7 @@ function App() {
                 disabled={!runtime.status?.serialConnected || busy !== null || calibration !== null}
               >
                 <Gauge className="mr-2 h-4 w-4" />
-                Skalibruj wszystkie
+                Calibrate all
               </Button>
             </div>
             <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
