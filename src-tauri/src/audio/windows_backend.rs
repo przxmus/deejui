@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
+use std::process::Command;
 
 use windows::core::{Error as WinError, Interface, PWSTR};
 use windows::core::HRESULT;
@@ -281,6 +282,9 @@ impl AudioBackend for WindowsAudioBackend {
                 }
                 Ok(())
             })?;
+            if names.is_empty() {
+                names.extend(list_tasklist_processes());
+            }
             Ok(names.into_iter().collect())
         })
     }
@@ -330,6 +334,39 @@ fn list_devices(backend: &WindowsAudioBackend, capture: bool) -> AudioBackendRes
     }
 
     Ok(devices)
+}
+
+fn list_tasklist_processes() -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let output = Command::new("tasklist")
+        .args(["/fo", "csv", "/nh"])
+        .output();
+    let Ok(output) = output else {
+        return names;
+    };
+    if !output.status.success() {
+        return names;
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for raw_line in stdout.lines() {
+        let line = raw_line.trim();
+        if !line.starts_with('"') {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix('"') else {
+            continue;
+        };
+        let Some(end_idx) = rest.find('"') else {
+            continue;
+        };
+        let name = rest[..end_idx].trim();
+        if name.is_empty() {
+            continue;
+        }
+        names.insert(name.to_string());
+    }
+    names
 }
 
 fn process_name_from_pid(pid: u32) -> Option<String> {

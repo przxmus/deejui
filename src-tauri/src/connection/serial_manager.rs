@@ -108,6 +108,9 @@ impl SerialConnectionManager {
                                 }
                                 Ok(_) => {
                                     let current = std::mem::take(&mut line);
+                                    if current.trim().is_empty() {
+                                        continue;
+                                    }
                                     match parse_serial_frame(&current, config.parse_options) {
                                         Ok(frame) => {
                                             let _ = event_tx.send(HardwareEvent::Frame(frame));
