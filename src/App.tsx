@@ -22,7 +22,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -298,14 +297,6 @@ function App() {
                         };
                       });
                     }}
-                    onSliderChange={(value) => {
-                      const values = Array.from({ length: channelCount }, (_, currentIndex) =>
-                        currentIndex === index
-                          ? value
-                          : channels.find((entry) => entry.index === currentIndex)?.level ?? 0,
-                      );
-                      void api.applyVirtualSliderValues(values);
-                    }}
                   />
                 );
               })}
@@ -451,7 +442,6 @@ function ChannelCard({
   catalog,
   catalogLoading,
   onTargetsChange,
-  onSliderChange,
 }: {
   channel: ChannelView | undefined;
   channelIndex: number;
@@ -459,7 +449,6 @@ function ChannelCard({
   catalog: AudioTargetCatalog;
   catalogLoading: boolean;
   onTargetsChange: (targets: AudioTarget[]) => void;
-  onSliderChange: (value: number) => void;
 }) {
   const [kind, setKind] = useState<AudioTargetKind>("process");
   const [name, setName] = useState("");
@@ -512,13 +501,6 @@ function ChannelCard({
               {Math.round((channel?.level ?? 0) * 100)}%
             </span>
           </div>
-          <Slider
-            value={[channel?.level ?? 0]}
-            min={0}
-            max={1}
-            step={0.01}
-            onValueChange={(next) => onSliderChange(next[0] ?? 0)}
-          />
           <Progress value={(channel?.smoothedLevel ?? 0) * 100} />
         </div>
 
