@@ -575,9 +575,18 @@ function ChannelCard({
                       {processOptions.map((processItem) => (
                         <SelectItem key={`${processItem.processName}-${processItem.windowTitle}`} value={processItem.processName}>
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-muted text-[10px] font-semibold">
-                              {processItem.iconLetter}
-                            </span>
+                            {processItem.iconDataUrl ? (
+                              <img
+                                src={processItem.iconDataUrl}
+                                alt=""
+                                className="h-5 w-5 rounded-sm"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-muted text-[10px] font-semibold">
+                                {processItem.iconLetter}
+                              </span>
+                            )}
                             <span>{processItem.windowTitle}</span>
                           </div>
                         </SelectItem>

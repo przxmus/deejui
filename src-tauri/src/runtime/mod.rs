@@ -67,6 +67,7 @@ pub struct ProcessCatalogItem {
     pub process_name: String,
     pub window_title: String,
     pub icon_letter: String,
+    pub icon_data_url: Option<String>,
 }
 
 #[derive(Debug)]
@@ -551,29 +552,26 @@ fn icon_letter_for_process(process_name: &str) -> String {
 }
 
 #[cfg(windows)]
-fn build_process_catalog_items(raw_processes: Vec<String>) -> Vec<ProcessCatalogItem> {
+fn build_process_catalog_items(_raw_processes: Vec<String>) -> Vec<ProcessCatalogItem> {
+    use std::collections::BTreeMap;
+
     let windows = list_main_window_processes();
     let mut seen = std::collections::BTreeSet::new();
+    let mut icon_cache = BTreeMap::new();
     let mut items = Vec::new();
 
     for window in windows {
         let key = window.process_name.to_ascii_lowercase();
         if seen.insert(key) {
+            let icon_data_url = icon_cache
+                .entry(window.process_path.clone())
+                .or_insert_with(|| process_icon_data_url(&window.process_path))
+                .clone();
             items.push(ProcessCatalogItem {
                 process_name: window.process_name.clone(),
                 window_title: window.window_title,
                 icon_letter: icon_letter_for_process(&window.process_name),
-            });
-        }
-    }
-
-    for process_name in raw_processes {
-        let key = process_name.to_ascii_lowercase();
-        if seen.insert(key) {
-            items.push(ProcessCatalogItem {
-                window_title: process_name.clone(),
-                icon_letter: icon_letter_for_process(&process_name),
-                process_name,
+                icon_data_url,
             });
         }
     }
@@ -588,6 +586,7 @@ fn build_process_catalog_items(raw_processes: Vec<String>) -> Vec<ProcessCatalog
         .map(|process_name| ProcessCatalogItem {
             window_title: process_name.clone(),
             icon_letter: icon_letter_for_process(&process_name),
+            icon_data_url: None,
             process_name,
         })
         .collect()
@@ -597,6 +596,7 @@ fn build_process_catalog_items(raw_processes: Vec<String>) -> Vec<ProcessCatalog
 #[derive(Debug, Clone)]
 struct MainWindowProcess {
     process_name: String,
+    process_path: String,
     window_title: String,
 }
 
@@ -605,25 +605,80 @@ fn list_main_window_processes() -> Vec<MainWindowProcess> {
     use std::path::Path;
     use windows::core::{BOOL, PWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+        EnumWindows, GetAncestor, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
+        GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GA_ROOT, GWL_EXSTYLE, GW_OWNER,
+        WS_EX_TOOLWINDOW,
     };
+
+    fn process_path_from_pid(pid: u32) -> Option<String> {
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()? };
+        let mut size = 1024u32;
+        let mut path_buf = vec![0u16; size as usize];
+        let ok = unsafe {
+            QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(path_buf.as_mut_ptr()),
+                &mut size,
+            )
+            .is_ok()
+        };
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(handle) };
+        if !ok || size == 0 {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&path_buf[..size as usize]))
+    }
+
+    unsafe fn is_taskbar_window(hwnd: HWND) -> bool {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return false;
+        }
+        if GetAncestor(hwnd, GA_ROOT) != hwnd {
+            return false;
+        }
+        if GetWindow(hwnd, GW_OWNER).is_ok() {
+            return false;
+        }
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        if ex_style & WS_EX_TOOLWINDOW.0 != 0 {
+            return false;
+        }
+
+        let mut cloaked = 0u32;
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+        {
+            return false;
+        }
+
+        true
+    }
 
     unsafe extern "system" fn enum_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let entries = &mut *(lparam.0 as *mut Vec<MainWindowProcess>);
-        if !IsWindowVisible(hwnd).as_bool() {
+        if !is_taskbar_window(hwnd) {
             return BOOL(1);
         }
-        let len = GetWindowTextLengthW(hwnd);
+
+        let len = unsafe { GetWindowTextLengthW(hwnd) };
         if len <= 0 {
             return BOOL(1);
         }
 
         let mut buffer = vec![0u16; len as usize + 1];
-        let written = GetWindowTextW(hwnd, &mut buffer);
+        let written = unsafe { GetWindowTextW(hwnd, &mut buffer) };
         if written <= 0 {
             return BOOL(1);
         }
@@ -635,31 +690,16 @@ fn list_main_window_processes() -> Vec<MainWindowProcess> {
         }
 
         let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
         if pid == 0 {
             return BOOL(1);
         }
 
+        let Some(process_path) = process_path_from_pid(pid) else {
+            return BOOL(1);
+        };
         let process_name = {
-            let handle = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                Ok(h) => h,
-                Err(_) => return BOOL(1),
-            };
-            let mut size = 1024u32;
-            let mut path_buf = vec![0u16; size as usize];
-            let ok = QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_WIN32,
-                PWSTR(path_buf.as_mut_ptr()),
-                &mut size,
-            )
-            .is_ok();
-            let _ = windows::Win32::Foundation::CloseHandle(handle);
-            if !ok || size == 0 {
-                return BOOL(1);
-            }
-            let full_path = String::from_utf16_lossy(&path_buf[..size as usize]);
-            let Some(file_name) = Path::new(&full_path).file_name() else {
+            let Some(file_name) = Path::new(&process_path).file_name() else {
                 return BOOL(1);
             };
             file_name.to_string_lossy().to_string()
@@ -667,6 +707,7 @@ fn list_main_window_processes() -> Vec<MainWindowProcess> {
 
         entries.push(MainWindowProcess {
             process_name,
+            process_path,
             window_title: title,
         });
         BOOL(1)
@@ -680,6 +721,139 @@ fn list_main_window_processes() -> Vec<MainWindowProcess> {
         );
     }
     entries
+}
+
+#[cfg(windows)]
+fn process_icon_data_url(process_path: &str) -> Option<String> {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine;
+    use image::{ImageBuffer, ImageEncoder, Rgba};
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BI_RGB,
+        BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HGDIOBJ,
+    };
+    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
+    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON};
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL};
+
+    const ICON_SIZE: i32 = 32;
+
+    let wide_path = OsStr::new(process_path)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect::<Vec<_>>();
+    let mut file_info = SHFILEINFOW::default();
+    let result = unsafe {
+        SHGetFileInfoW(
+            PCWSTR(wide_path.as_ptr()),
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&mut file_info),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_SMALLICON,
+        )
+    };
+    if result == 0 || file_info.hIcon.0.is_null() {
+        return None;
+    }
+
+    let bitmap_info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: ICON_SIZE,
+            biHeight: -ICON_SIZE,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits = std::ptr::null_mut();
+    let hdc = unsafe { CreateCompatibleDC(None) };
+    if hdc.0.is_null() {
+        let _ = unsafe { DestroyIcon(file_info.hIcon) };
+        return None;
+    }
+
+    let bitmap = match unsafe {
+        CreateDIBSection(
+            Some(hdc),
+            &bitmap_info,
+            DIB_RGB_COLORS,
+            &mut bits,
+            None::<HANDLE>,
+            0,
+        )
+    } {
+        Ok(bitmap) => bitmap,
+        Err(_) => {
+            unsafe {
+                let _ = DeleteDC(hdc);
+                let _ = DestroyIcon(file_info.hIcon);
+            }
+            return None;
+        }
+    };
+
+    let old_object = unsafe { SelectObject(hdc, HGDIOBJ(bitmap.0)) };
+    let drawn = unsafe {
+        DrawIconEx(
+            hdc,
+            0,
+            0,
+            file_info.hIcon,
+            ICON_SIZE,
+            ICON_SIZE,
+            0,
+            None,
+            DI_NORMAL,
+        )
+        .is_ok()
+    };
+
+    let pixel_count = (ICON_SIZE * ICON_SIZE) as usize;
+    let bgra = if drawn && !bits.is_null() {
+        unsafe { std::slice::from_raw_parts(bits as *const u8, pixel_count * 4) }
+            .chunks_exact(4)
+            .flat_map(|pixel| [pixel[2], pixel[1], pixel[0], pixel[3]])
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+
+    unsafe {
+        if !old_object.0.is_null() {
+            let _ = SelectObject(hdc, old_object);
+        }
+        let _ = DeleteObject(HGDIOBJ(bitmap.0));
+        let _ = DeleteDC(hdc);
+        let _ = DestroyIcon(file_info.hIcon);
+    }
+
+    if bgra.is_empty() {
+        return None;
+    }
+
+    let image = ImageBuffer::<Rgba<u8>, _>::from_raw(ICON_SIZE as u32, ICON_SIZE as u32, bgra)?;
+    let mut png = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut png);
+    if encoder
+        .write_image(
+            image.as_raw(),
+            ICON_SIZE as u32,
+            ICON_SIZE as u32,
+            image::ExtendedColorType::Rgba8,
+        )
+        .is_err()
+    {
+        return None;
+    }
+
+    Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
 }
 
 pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {

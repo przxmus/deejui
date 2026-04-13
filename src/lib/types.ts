@@ -36,6 +36,7 @@ export interface ProcessCatalogItem {
   processName: string;
   windowTitle: string;
   iconLetter: string;
+  iconDataUrl: string | null;
 }
 
 export interface AudioTargetCatalog {
