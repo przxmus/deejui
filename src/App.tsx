@@ -1,5 +1,17 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, LoaderCircle, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import {
+  AppWindow,
+  CircleAlert,
+  ListMusic,
+  LoaderCircle,
+  Mic,
+  Monitor,
+  SlidersHorizontal,
+  Speaker,
+  Trash2,
+  Upload,
+  Volume2,
+} from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +39,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useRuntimeModel } from "@/hooks/useRuntime";
 import * as api from "@/lib/api";
+import { audioTargetLabel } from "@/lib/targets";
 import type {
   AppSettings,
   AudioTarget,
@@ -45,6 +58,8 @@ const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
   { value: "output_device", label: "Output device" },
   { value: "microphone", label: "Microphone" },
 ];
+
+const TARGET_ICON_CLASS = "h-5 w-5 shrink-0 text-muted-foreground";
 
 function App() {
   const runtime = useRuntimeModel();
@@ -518,8 +533,9 @@ function ChannelCard({
                   key={`${target.kind}-${target.name}-${index}`}
                   className="flex items-center justify-between rounded-md border px-3 py-2"
                 >
-                  <span className="text-sm">
-                    <strong>{target.kind}</strong> {target.name}
+                  <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                    <TargetIcon target={target} catalog={catalog} />
+                    <span className="truncate">{audioTargetLabel(target)}</span>
                   </span>
                   <Button variant="ghost" size="icon" onClick={() => removeTarget(index)}>
                     <Trash2 className="h-4 w-4" />
@@ -643,6 +659,42 @@ function ChannelCard({
       </CardContent>
     </Card>
   );
+}
+
+function TargetIcon({
+  target,
+  catalog,
+}: {
+  target: AudioTarget;
+  catalog: AudioTargetCatalog;
+}) {
+  if (target.kind === "process") {
+    const processItem = catalog.runningProcesses.find(
+      (item) => item.processName.toLowerCase() === target.name.toLowerCase(),
+    );
+    if (processItem?.iconDataUrl) {
+      return (
+        <img
+          src={processItem.iconDataUrl}
+          alt=""
+          className="h-5 w-5 shrink-0 rounded-sm"
+          aria-hidden="true"
+        />
+      );
+    }
+
+    return <AppWindow className={TARGET_ICON_CLASS} aria-hidden="true" />;
+  }
+
+  if (target.kind === "master") return <Volume2 className={TARGET_ICON_CLASS} aria-hidden="true" />;
+  if (target.kind === "system") return <Monitor className={TARGET_ICON_CLASS} aria-hidden="true" />;
+  if (target.kind === "input_device" || target.kind === "microphone") {
+    return <Mic className={TARGET_ICON_CLASS} aria-hidden="true" />;
+  }
+  if (target.kind === "output_device") return <Speaker className={TARGET_ICON_CLASS} aria-hidden="true" />;
+  if (target.kind === "unmapped") return <ListMusic className={TARGET_ICON_CLASS} aria-hidden="true" />;
+
+  return <AppWindow className={TARGET_ICON_CLASS} aria-hidden="true" />;
 }
 
 function StatusItem({ label, value }: { label: string; value: string }) {
