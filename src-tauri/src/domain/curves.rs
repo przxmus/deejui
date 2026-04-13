@@ -1,5 +1,5 @@
 pub fn raw_to_normalized(value: f32) -> f32 {
-    if value <= 1.0 {
+    if value > 0.0 && value < 1.0 {
         value.clamp(0.0, 1.0)
     } else {
         (value / 1023.0).clamp(0.0, 1.0)
@@ -37,6 +37,7 @@ mod tests {
     fn raw_to_normalized_supports_raw_and_normalized_ranges() {
         assert!((raw_to_normalized(512.0) - 0.5005).abs() < 0.001);
         assert!((raw_to_normalized(0.25) - 0.25).abs() < f32::EPSILON);
+        assert!((raw_to_normalized(1.0) - (1.0 / 1023.0)).abs() < f32::EPSILON);
         assert_eq!(raw_to_normalized(-10.0), 0.0);
         assert_eq!(raw_to_normalized(2_048.0), 1.0);
     }

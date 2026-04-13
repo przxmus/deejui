@@ -757,10 +757,10 @@ fn process_icon_data_url(process_path: &str) -> Option<String> {
         BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HGDIOBJ,
     };
     use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
-    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON};
+    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON};
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL};
 
-    const ICON_SIZE: i32 = 32;
+    const ICON_SIZE: i32 = 48;
 
     let wide_path = OsStr::new(process_path)
         .encode_wide()
@@ -773,7 +773,7 @@ fn process_icon_data_url(process_path: &str) -> Option<String> {
             FILE_FLAGS_AND_ATTRIBUTES(0),
             Some(&mut file_info),
             std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_SMALLICON,
+            SHGFI_ICON,
         )
     };
     if result == 0 || file_info.hIcon.0.is_null() {

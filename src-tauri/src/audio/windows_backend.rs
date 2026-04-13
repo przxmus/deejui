@@ -7,7 +7,7 @@ use std::process::Command;
 use windows::core::HRESULT;
 use windows::core::{Error as WinError, Interface, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, RPC_E_CHANGED_MODE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, RPC_E_CHANGED_MODE, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     eCapture, eMultimedia, eRender, IAudioSessionControl, IAudioSessionControl2,
@@ -170,7 +170,9 @@ impl WindowsAudioBackend {
             let simple: ISimpleAudioVolume = control2.cast().map_err(windows_error_to_backend)?;
 
             let pid = unsafe { control2.GetProcessId().unwrap_or_default() };
-            let is_system = pid == 0 || unsafe { control2.IsSystemSoundsSession().is_ok() };
+            let is_system = pid == 0 || is_system_sounds_session(unsafe {
+                control2.IsSystemSoundsSession()
+            });
             let process_name = if is_system {
                 "system".to_string()
             } else {
@@ -473,6 +475,10 @@ fn process_name_matches(actual: &str, expected: &str) -> bool {
     actual.eq_ignore_ascii_case(expected) || actual.contains(expected) || expected.contains(actual)
 }
 
+fn is_system_sounds_session(result: HRESULT) -> bool {
+    result == S_OK
+}
+
 fn normalize_process_name(name: &str) -> String {
     let lowered = name.trim().to_ascii_lowercase();
     lowered.trim_end_matches(".exe").to_string()
@@ -521,5 +527,19 @@ impl Drop for ComGuard {
         if self.should_uninitialize {
             unsafe { CoUninitialize() };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::{E_FAIL, S_FALSE, S_OK};
+
+    use super::is_system_sounds_session;
+
+    #[test]
+    fn only_s_ok_marks_system_sounds_session() {
+        assert!(is_system_sounds_session(S_OK));
+        assert!(!is_system_sounds_session(S_FALSE));
+        assert!(!is_system_sounds_session(E_FAIL));
     }
 }
