@@ -1,14 +1,5 @@
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CircleAlert,
-  CircleCheckBig,
-  LoaderCircle,
-  RefreshCcw,
-  Save,
-  SlidersHorizontal,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { CircleAlert, LoaderCircle, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -80,37 +71,64 @@ function App() {
     inputDevices: [],
     outputDevices: [],
   });
-  const [channelTargetsDraft, setChannelTargetsDraft] = useState<
-    Record<number, AudioTarget[]>
-  >({});
   const [loadingPorts, setLoadingPorts] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const autoConnectTriedRef = useRef(false);
 
   useEffect(() => {
     if (!runtime.settings) return;
     setDraftSettings(runtime.settings);
-    setChannelTargetsDraft(
-      Object.fromEntries(
-        runtime.settings.sliderTargets.map((targets, index) => [index, [...targets]]),
-      ),
-    );
+    setIsDirty(false);
   }, [runtime.settings]);
 
   useEffect(() => {
     void refreshSerialPorts(true);
-    void refreshAudioCatalog();
+    void refreshAudioCatalog(true);
   }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
       void refreshSerialPorts(false);
     }, 1500);
-
     return () => window.clearInterval(timer);
-  }, [runtime.status?.serialConnected]);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void refreshAudioCatalog(false);
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!draftSettings || !isDirty) return;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          await api.saveSettings({ ...draftSettings, theme: "dark" });
+          setActionError(null);
+          setIsDirty(false);
+          await runtime.refresh();
+        } catch (error) {
+          setActionError(error instanceof Error ? error.message : String(error));
+        }
+      })();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [draftSettings, isDirty, runtime]);
+
+  useEffect(() => {
+    if (!draftSettings || runtime.status?.serialConnected) return;
+    if (autoConnectTriedRef.current) return;
+    if (!draftSettings.serial.comPort) return;
+    if (!serialPorts.includes(draftSettings.serial.comPort)) return;
+
+    autoConnectTriedRef.current = true;
+    void connectSerial();
+  }, [draftSettings, runtime.status?.serialConnected, serialPorts]);
 
   const channels = runtime.status?.channels ?? [];
   const channelCount = useMemo(() => {
@@ -126,12 +144,11 @@ function App() {
 
   const visibleError = actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
 
-  async function runAction(name: string, work: () => Promise<void>, message?: string) {
+  async function runAction(name: string, work: () => Promise<void>) {
     setBusy(name);
     setActionError(null);
     try {
       await work();
-      setActionMessage(message ?? null);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -147,12 +164,12 @@ function App() {
       const nextPorts = await api.listSerialPorts();
       setSerialPorts(nextPorts);
       setDraftSettings((current) => {
-        if (!current) return current;
-        if (runtime.status?.serialConnected) return current;
+        if (!current || runtime.status?.serialConnected) return current;
         const selected = current.serial.comPort;
         const selectedExists = selected ? nextPorts.includes(selected) : false;
-        if (selectedExists) return current;
-        if (nextPorts.length !== 1) return current;
+        if (selectedExists || nextPorts.length !== 1) return current;
+
+        setIsDirty(true);
         return {
           ...current,
           serial: {
@@ -170,60 +187,52 @@ function App() {
     }
   }
 
-  async function refreshAudioCatalog() {
-    setLoadingCatalog(true);
+  async function refreshAudioCatalog(showLoading: boolean) {
+    if (showLoading) {
+      setLoadingCatalog(true);
+    }
     try {
       setAudioCatalog(await api.listAudioTargetCatalog());
+    } catch {
+      setAudioCatalog({ runningProcesses: [], inputDevices: [], outputDevices: [] });
     } finally {
-      setLoadingCatalog(false);
+      if (showLoading) {
+        setLoadingCatalog(false);
+      }
     }
   }
 
   function patchSettings(updater: (current: AppSettings) => AppSettings) {
-    setDraftSettings((current) => (current ? updater(current) : current));
-  }
-
-  async function saveSettings(message?: string) {
-    if (!draftSettings) return;
-    await runAction(
-      "save-settings",
-      async () => {
-        await api.saveSettings({ ...draftSettings, theme: "dark" });
-        await runtime.refresh();
-      },
-      message,
-    );
+    setDraftSettings((current) => {
+      if (!current) return current;
+      setIsDirty(true);
+      return updater(current);
+    });
   }
 
   async function connectSerial() {
-    if (!draftSettings) return;
-    await runAction(
-      "connect",
-      async () => {
+    if (!draftSettings?.serial.comPort) return;
+    await runAction("connect", async () => {
+      if (isDirty) {
         await api.saveSettings({ ...draftSettings, theme: "dark" });
-        await api.connectSerial();
-        await runtime.refresh();
-        await refreshAudioCatalog();
-      },
-      "Serial connection started.",
-    );
+        setIsDirty(false);
+      }
+      await api.connectSerial();
+      await runtime.refresh();
+    });
   }
 
   async function disconnectSerial() {
-    await runAction(
-      "disconnect",
-      async () => {
-        await api.disconnectSerial();
-        await runtime.refresh();
-      },
-      "Serial connection stopped.",
-    );
+    await runAction("disconnect", async () => {
+      await api.disconnectSerial();
+      await runtime.refresh();
+    });
   }
 
   if (runtime.loading || !draftSettings) {
     return (
       <main className="flex min-h-screen items-center justify-center px-6">
-        <Card className="w-full max-w-md border border-border/70">
+        <Card className="w-full max-w-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <LoaderCircle className="h-4 w-4 animate-spin" />
@@ -239,57 +248,30 @@ function App() {
   return (
     <main className="min-h-screen bg-background">
       <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
-        <Card className="border border-border/70">
-          <CardHeader className="gap-4 border-b border-border/70">
+        <Card>
+          <CardHeader className="gap-4 border-b">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <SlidersHorizontal className="h-5 w-5 text-primary" />
                   <CardTitle className="text-2xl">DeeJ UI</CardTitle>
                 </div>
-                <CardDescription className="max-w-2xl">
-                  Serial mixer for deej-compatible Arduino hardware.
-                </CardDescription>
+                <CardDescription className="max-w-2xl">Serial mixer for deej-compatible Arduino hardware.</CardDescription>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => void refreshSerialPorts(true)}
-                  disabled={loadingPorts || busy !== null}
-                >
-                  {loadingPorts ? (
-                    <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCcw className="mr-2 h-4 w-4" />
-                  )}
-                  Refresh ports
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => void refreshAudioCatalog()}
-                  disabled={loadingCatalog || busy !== null}
-                >
-                  {loadingCatalog ? (
-                    <LoaderCircle className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCcw className="mr-2 h-4 w-4" />
-                  )}
-                  Refresh processes
-                </Button>
-                <Button onClick={() => void connectSerial()} disabled={!draftSettings.serial.comPort || busy !== null}>
-                  Connect
-                </Button>
-                <Button variant="secondary" onClick={() => void disconnectSerial()} disabled={busy !== null}>
-                  Disconnect
-                </Button>
-              </div>
+              <Button
+                onClick={() => void (runtime.status?.serialConnected ? disconnectSerial() : connectSerial())}
+                disabled={!draftSettings.serial.comPort || busy !== null}
+              >
+                {busy === "connect" || busy === "disconnect" ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {runtime.status?.serialConnected ? "Disconnect" : "Connect"}
+              </Button>
             </div>
           </CardHeader>
           <CardContent className="grid gap-3 pt-6 md:grid-cols-2 xl:grid-cols-4">
             <StatusItem label="Serial" value={runtime.status?.serialConnected ? "Connected" : "Offline"} />
             <StatusItem label="Port" value={draftSettings.serial.comPort ?? "Not selected"} />
             <StatusItem label="Mixers" value={String(channelCount)} />
-            <StatusItem label="Buttons" value={String(buttonCount)} />
+            <StatusItem label="Buttons" value={buttonCount === 0 ? "Detecting..." : String(buttonCount)} />
           </CardContent>
         </Card>
 
@@ -301,14 +283,6 @@ function App() {
           </Alert>
         ) : null}
 
-        {actionMessage ? (
-          <Alert>
-            <CircleCheckBig className="h-4 w-4" />
-            <AlertTitle>Done</AlertTitle>
-            <AlertDescription>{actionMessage}</AlertDescription>
-          </Alert>
-        ) : null}
-
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="mixer">Mixer</TabsTrigger>
@@ -316,11 +290,11 @@ function App() {
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="mixer">
+          <TabsContent value="mixer" className="space-y-4">
             <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
               {Array.from({ length: channelCount }, (_, index) => {
                 const channel = channels.find((entry) => entry.index === index);
-                const targets = channelTargetsDraft[index] ?? [];
+                const targets = draftSettings.sliderTargets[index] ?? [];
                 return (
                   <ChannelCard
                     key={index}
@@ -328,20 +302,20 @@ function App() {
                     channelIndex={index}
                     targets={targets}
                     catalog={audioCatalog}
-                    busy={busy === `channel-save-${index}` || busy === `channel-mute-${index}`}
-                    onTargetsChange={(next) =>
-                      setChannelTargetsDraft((current) => ({ ...current, [index]: next }))
-                    }
-                    onSaveTargets={() =>
-                      void runAction(
-                        `channel-save-${index}`,
-                        async () => {
-                          await api.setChannelTargets(index, targets);
-                          await runtime.refresh();
-                        },
-                        `Saved targets for channel ${index + 1}.`,
-                      )
-                    }
+                    catalogLoading={loadingCatalog}
+                    onTargetsChange={(next) => {
+                      patchSettings((current) => {
+                        const sliderTargets = [...current.sliderTargets];
+                        if (sliderTargets.length <= index) {
+                          sliderTargets.length = index + 1;
+                        }
+                        sliderTargets[index] = next;
+                        return {
+                          ...current,
+                          sliderTargets,
+                        };
+                      });
+                    }}
                     onSliderChange={(value) => {
                       const values = Array.from({ length: channelCount }, (_, currentIndex) =>
                         currentIndex === index
@@ -350,16 +324,6 @@ function App() {
                       );
                       void api.applyVirtualSliderValues(values);
                     }}
-                    onMuteChange={(muted) =>
-                      void runAction(
-                        `channel-mute-${index}`,
-                        async () => {
-                          await api.setChannelMute(index, muted);
-                          await runtime.refresh();
-                        },
-                        `Channel ${index + 1} updated.`,
-                      )
-                    }
                   />
                 );
               })}
@@ -367,7 +331,7 @@ function App() {
           </TabsContent>
 
           <TabsContent value="buttons">
-            <Card className="border border-border/70">
+            <Card>
               <CardHeader>
                 <CardTitle>Hardware buttons</CardTitle>
                 <CardDescription>
@@ -385,7 +349,7 @@ function App() {
                     const mapping = getButtonMapping(draftSettings.buttonMappings, index);
                     const pressed = runtime.status?.buttonStates[index] ?? false;
                     return (
-                      <div key={index} className="rounded-lg border border-border/70 bg-muted/20 p-4">
+                      <div key={index} className="rounded-lg border bg-card p-4">
                         <div className="mb-4 flex items-center justify-between">
                           <div>
                             <p className="text-sm font-medium">Button {index + 1}</p>
@@ -440,33 +404,37 @@ function App() {
                     );
                   })}
                 </div>
-                <div className="flex justify-end">
-                  <Button onClick={() => void saveSettings("Saved button mappings.")} disabled={busy !== null}>
-                    <Save className="mr-2 h-4 w-4" />
-                    Save button mappings
-                  </Button>
-                </div>
               </CardContent>
             </Card>
           </TabsContent>
 
           <TabsContent value="settings">
             <div className="grid gap-4 xl:grid-cols-2">
-              <Card className="border border-border/70">
+              <Card>
                 <CardHeader>
                   <CardTitle>General</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <ToggleCard
-                    label="Start on boot"
-                    description="Register the app in system autostart."
+                    label="Start on system boot"
+                    description="Start DeeJ UI automatically after you log in."
                     checked={draftSettings.startOnBoot}
-                    onChange={(checked) => patchSettings((current) => ({ ...current, startOnBoot: checked }))}
+                    onChange={(checked) =>
+                      patchSettings((current) => {
+                        const nextHidden = checked ? current.startHiddenOnBoot : false;
+                        return {
+                          ...current,
+                          startOnBoot: checked,
+                          startHiddenOnBoot: nextHidden,
+                        };
+                      })
+                    }
                   />
                   <ToggleCard
-                    label="Start hidden on boot"
-                    description="Launch straight to tray when started automatically."
+                    label="Start hidden to tray"
+                    description="Only applies when 'Start on system boot' is enabled."
                     checked={draftSettings.startHiddenOnBoot}
+                    disabled={!draftSettings.startOnBoot}
                     onChange={(checked) =>
                       patchSettings((current) => ({ ...current, startHiddenOnBoot: checked }))
                     }
@@ -475,7 +443,9 @@ function App() {
                     label="Invert sliders"
                     description="Flip incoming slider direction."
                     checked={draftSettings.invertSliders}
-                    onChange={(checked) => patchSettings((current) => ({ ...current, invertSliders: checked }))}
+                    onChange={(checked) =>
+                      patchSettings((current) => ({ ...current, invertSliders: checked }))
+                    }
                   />
                   <ToggleCard
                     label="Disable smoothing"
@@ -511,7 +481,7 @@ function App() {
                 </CardContent>
               </Card>
 
-              <Card className="border border-border/70">
+              <Card>
                 <CardHeader>
                   <CardTitle>Serial</CardTitle>
                 </CardHeader>
@@ -527,7 +497,9 @@ function App() {
                         }))
                       }
                     >
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger>
+                        <SelectValue placeholder={loadingPorts ? "Loading ports..." : "Select a port"} />
+                      </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="__none__">Select a port</SelectItem>
                         {serialPorts.map((port) => (
@@ -606,15 +578,6 @@ function App() {
                 </CardContent>
               </Card>
             </div>
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              <Button variant="outline" onClick={() => void runtime.refresh()} disabled={busy !== null}>
-                Reload runtime
-              </Button>
-              <Button onClick={() => void saveSettings("Settings saved.")} disabled={busy !== null}>
-                <Save className="mr-2 h-4 w-4" />
-                Save settings
-              </Button>
-            </div>
           </TabsContent>
         </Tabs>
       </div>
@@ -627,21 +590,17 @@ function ChannelCard({
   channelIndex,
   targets,
   catalog,
-  busy,
+  catalogLoading,
   onTargetsChange,
-  onSaveTargets,
   onSliderChange,
-  onMuteChange,
 }: {
   channel: ChannelView | undefined;
   channelIndex: number;
   targets: AudioTarget[];
   catalog: AudioTargetCatalog;
-  busy: boolean;
+  catalogLoading: boolean;
   onTargetsChange: (targets: AudioTarget[]) => void;
-  onSaveTargets: () => void;
   onSliderChange: (value: number) => void;
-  onMuteChange: (muted: boolean) => void;
 }) {
   const [kind, setKind] = useState<AudioTargetKind>("process");
   const [name, setName] = useState("");
@@ -674,8 +633,8 @@ function ChannelCard({
   }
 
   return (
-    <Card className="border border-border/70">
-      <CardHeader className="border-b border-border/70">
+    <Card>
+      <CardHeader className="border-b">
         <div className="flex items-start justify-between gap-4">
           <div>
             <CardTitle>Channel {channelIndex + 1}</CardTitle>
@@ -694,18 +653,18 @@ function ChannelCard({
               {Math.round((channel?.level ?? 0) * 100)}%
             </span>
           </div>
-          <Slider value={[channel?.level ?? 0]} min={0} max={1} step={0.01} onValueChange={(next) => onSliderChange(next[0] ?? 0)} />
+          <Slider
+            value={[channel?.level ?? 0]}
+            min={0}
+            max={1}
+            step={0.01}
+            onValueChange={(next) => onSliderChange(next[0] ?? 0)}
+          />
           <Progress value={(channel?.smoothedLevel ?? 0) * 100} />
         </div>
 
-        <ToggleCard
-          label="Mute channel"
-          description="Mute all mapped targets for this channel."
-          checked={channel?.muted ?? false}
-          onChange={onMuteChange}
-        />
-
         <Separator />
+
         <div className="space-y-3">
           <Label>Targets</Label>
           {targets.length === 0 ? (
@@ -713,7 +672,10 @@ function ChannelCard({
           ) : (
             <div className="space-y-2">
               {targets.map((target, index) => (
-                <div key={`${target.kind}-${target.name}-${index}`} className="flex items-center justify-between rounded-md border border-border/70 px-3 py-2">
+                <div
+                  key={`${target.kind}-${target.name}-${index}`}
+                  className="flex items-center justify-between rounded-md border px-3 py-2"
+                >
                   <span className="text-sm">
                     <strong>{target.kind}</strong> {target.name}
                   </span>
@@ -725,7 +687,7 @@ function ChannelCard({
             </div>
           )}
 
-          <div className="rounded-md border border-border/70 bg-muted/20 p-3">
+          <div className="rounded-md border bg-card p-3">
             <div className="grid gap-2 md:grid-cols-3">
               <div className="space-y-1">
                 <Label>Type</Label>
@@ -744,8 +706,15 @@ function ChannelCard({
               <div className="space-y-1 md:col-span-2">
                 <Label>Name</Label>
                 {kind === "process" ? (
-                  <Select value={name || "__none__"} onValueChange={(value) => setName(value === "__none__" ? "" : value)}>
-                    <SelectTrigger><SelectValue placeholder="Select running process" /></SelectTrigger>
+                  <Select
+                    value={name || "__none__"}
+                    onValueChange={(value) => setName(value === "__none__" ? "" : value)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue
+                        placeholder={catalogLoading ? "Refreshing process list..." : "Select running process"}
+                      />
+                    </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__none__">Select running process</SelectItem>
                       {processOptions.map((processName) => (
@@ -756,7 +725,10 @@ function ChannelCard({
                     </SelectContent>
                   </Select>
                 ) : kind === "input_device" ? (
-                  <Select value={name || "__none__"} onValueChange={(value) => setName(value === "__none__" ? "" : value)}>
+                  <Select
+                    value={name || "__none__"}
+                    onValueChange={(value) => setName(value === "__none__" ? "" : value)}
+                  >
                     <SelectTrigger><SelectValue placeholder="Select input device" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__none__">Select input device</SelectItem>
@@ -768,7 +740,10 @@ function ChannelCard({
                     </SelectContent>
                   </Select>
                 ) : kind === "output_device" ? (
-                  <Select value={name || "__none__"} onValueChange={(value) => setName(value === "__none__" ? "" : value)}>
+                  <Select
+                    value={name || "__none__"}
+                    onValueChange={(value) => setName(value === "__none__" ? "" : value)}
+                  >
                     <SelectTrigger><SelectValue placeholder="Select output device" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__none__">Select output device</SelectItem>
@@ -808,13 +783,6 @@ function ChannelCard({
               </Button>
             </div>
           </div>
-
-          <div className="flex justify-end">
-            <Button variant="outline" onClick={onSaveTargets} disabled={busy}>
-              {busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save targets
-            </Button>
-          </div>
         </div>
       </CardContent>
     </Card>
@@ -823,7 +791,7 @@ function ChannelCard({
 
 function StatusItem({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-border/70 bg-muted/20 p-4">
+    <div className="rounded-lg border bg-card p-4">
       <p className="mb-2 text-sm text-muted-foreground">{label}</p>
       <Badge variant="outline">{value}</Badge>
     </div>
@@ -834,20 +802,22 @@ function ToggleCard({
   label,
   description,
   checked,
+  disabled,
   onChange,
 }: {
   label: string;
   description: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border border-border/70 bg-muted/20 p-4">
+    <div className="flex items-start justify-between gap-4 rounded-lg border bg-card p-4">
       <div className="space-y-1">
         <Label>{label}</Label>
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
-      <Switch checked={checked} onCheckedChange={onChange} />
+      <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </div>
   );
 }
