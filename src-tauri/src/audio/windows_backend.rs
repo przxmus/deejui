@@ -488,8 +488,8 @@ mod tests {
     }
 
     #[test]
-    fn sub_full_volume_is_muted_even_when_not_explicitly_muted() {
-        assert!(should_mute(0.75, false));
+    fn tiny_level_is_mute_even_when_not_explicitly_muted() {
+        assert!(should_mute(0.0005, false));
     }
 
     #[test]
@@ -520,7 +520,7 @@ fn normalize_process_name(name: &str) -> String {
 }
 
 fn should_mute(level: f32, muted: bool) -> bool {
-    muted || level < 1.0
+    muted || level <= 0.001
 }
 
 fn pwstr_to_string(value: PWSTR) -> AudioBackendResult<String> {
