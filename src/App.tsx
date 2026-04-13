@@ -41,6 +41,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useRuntimeModel } from "@/hooks/useRuntime";
 import * as api from "@/lib/api";
 import { audioTargetLabel } from "@/lib/targets";
+import { resolveFallbackSerialPort } from "@/lib/serial";
 import type {
   AppSettings,
   AudioTarget,
@@ -99,7 +100,7 @@ function App() {
   const [isDirty, setIsDirty] = useState(false);
   const [calibration, setCalibration] = useState<CalibrationState | null>(null);
   const [calibrationTick, setCalibrationTick] = useState(() => Date.now());
-  const autoConnectTriedRef = useRef(false);
+  const autoConnectHandledRef = useRef(false);
   const refreshRuntime = runtime.refresh;
 
   useEffect(() => {
@@ -150,11 +151,11 @@ function App() {
 
   useEffect(() => {
     if (!draftSettings || runtime.status?.serialConnected) return;
-    if (autoConnectTriedRef.current) return;
+    if (autoConnectHandledRef.current) return;
     if (!draftSettings.serial.comPort) return;
     if (!serialPorts.includes(draftSettings.serial.comPort)) return;
 
-    autoConnectTriedRef.current = true;
+    autoConnectHandledRef.current = true;
     void connectSerial();
   }, [draftSettings, runtime.status?.serialConnected, serialPorts]);
 
@@ -289,15 +290,15 @@ function App() {
       setDraftSettings((current) => {
         if (!current || runtime.status?.serialConnected) return current;
         const selected = current.serial.comPort;
-        const selectedExists = selected ? nextPorts.includes(selected) : false;
-        if (selectedExists || nextPorts.length !== 1) return current;
+        const fallbackPort = resolveFallbackSerialPort(selected, nextPorts);
+        if (!fallbackPort || fallbackPort === selected) return current;
 
         setIsDirty(true);
         return {
           ...current,
           serial: {
             ...current.serial,
-            comPort: nextPorts[0],
+            comPort: fallbackPort,
           },
         };
       });
@@ -335,6 +336,7 @@ function App() {
 
   async function connectSerial() {
     if (!draftSettings?.serial.comPort) return;
+    autoConnectHandledRef.current = true;
     await runAction("connect", async () => {
       if (isDirty) {
         await api.saveSettings({ ...draftSettings, theme: "dark" });
@@ -346,6 +348,7 @@ function App() {
   }
 
   async function disconnectSerial() {
+    autoConnectHandledRef.current = true;
     await runAction("disconnect", async () => {
       await api.disconnectSerial();
       await runtime.refresh();

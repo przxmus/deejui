@@ -387,31 +387,7 @@ impl<R: Runtime> RuntimeState<R> {
         let configured_port = settings.serial.com_port.clone();
         let baud_rate = settings.serial.baud_rate;
 
-        let port_name = match configured_port {
-            Some(port) if available_ports.iter().any(|current| current == &port) => port,
-            Some(_) if available_ports.len() == 1 => available_ports[0].clone(),
-            Some(missing_port) => {
-                return Err(format!(
-                    "selected serial port `{missing_port}` is not available; detected ports: {}",
-                    if available_ports.is_empty() {
-                        "<none>".to_string()
-                    } else {
-                        available_ports.join(", ")
-                    }
-                ));
-            }
-            None if available_ports.len() == 1 => available_ports[0].clone(),
-            None => {
-                return Err(format!(
-                    "missing serial port; detected ports: {}",
-                    if available_ports.is_empty() {
-                        "<none>".to_string()
-                    } else {
-                        available_ports.join(", ")
-                    }
-                ));
-            }
-        };
+        let port_name = resolve_serial_port(configured_port, &available_ports)?;
 
         if settings.serial.com_port.as_ref() != Some(&port_name) {
             settings.serial.com_port = Some(port_name.clone());
@@ -651,7 +627,8 @@ impl<R: Runtime> RuntimeState<R> {
 
     pub async fn apply_startup_visibility(&self, launched_from_autostart: bool) {
         let settings = self.settings.read().await.clone();
-        if !launched_from_autostart || !settings.start_hidden_on_boot {
+        if !should_hide_main_window_on_start(launched_from_autostart, settings.start_hidden_on_boot)
+        {
             return;
         }
 
@@ -855,6 +832,39 @@ impl<R: Runtime> RuntimeState<R> {
             cache.record(target, level, muted);
         }
     }
+}
+
+fn resolve_serial_port(
+    configured_port: Option<String>,
+    available_ports: &[String],
+) -> Result<String, String> {
+    match configured_port {
+        Some(port) if available_ports.iter().any(|current| current == &port) => Ok(port),
+        Some(missing_port) => Err(format!(
+            "selected serial port `{missing_port}` is not available; detected ports: {}",
+            if available_ports.is_empty() {
+                "<none>".to_string()
+            } else {
+                available_ports.join(", ")
+            }
+        )),
+        None if available_ports.len() == 1 => Ok(available_ports[0].clone()),
+        None => Err(format!(
+            "missing serial port; detected ports: {}",
+            if available_ports.is_empty() {
+                "<none>".to_string()
+            } else {
+                available_ports.join(", ")
+            }
+        )),
+    }
+}
+
+fn should_hide_main_window_on_start(
+    launched_from_autostart: bool,
+    start_hidden_on_boot: bool,
+) -> bool {
+    launched_from_autostart && start_hidden_on_boot
 }
 
 fn ensure_channel(channels: &mut Vec<ChannelRuntimeState>, index: usize) {
@@ -1217,7 +1227,10 @@ pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
 mod tests {
     use crate::domain::models::{AudioTarget, AudioTargetKind};
 
-    use super::{audio_apply_key, icon_letter_for_process, AudioApplyCache};
+    use super::{
+        audio_apply_key, icon_letter_for_process, resolve_serial_port,
+        should_hide_main_window_on_start, AudioApplyCache,
+    };
 
     #[test]
     fn icon_letter_uses_first_alnum_char() {
@@ -1252,5 +1265,43 @@ mod tests {
         };
 
         assert_eq!(audio_apply_key(&left), audio_apply_key(&right));
+    }
+
+    #[test]
+    fn resolves_selected_port_when_available() {
+        let ports = vec!["COM7".to_string(), "COM8".to_string()];
+
+        let resolved = resolve_serial_port(Some("COM8".to_string()), &ports)
+            .expect("selected port should resolve");
+
+        assert_eq!(resolved, "COM8");
+    }
+
+    #[test]
+    fn rejects_falling_back_to_other_port_when_selection_is_missing() {
+        let ports = vec!["COM9".to_string()];
+
+        let err = resolve_serial_port(Some("COM7".to_string()), &ports)
+            .expect_err("missing selected port must not auto-switch");
+
+        assert!(err.contains("selected serial port `COM7` is not available"));
+        assert!(err.contains("COM9"));
+    }
+
+    #[test]
+    fn allows_single_available_port_only_when_nothing_is_selected() {
+        let ports = vec!["COM4".to_string()];
+
+        let resolved = resolve_serial_port(None, &ports).expect("single port should resolve");
+
+        assert_eq!(resolved, "COM4");
+    }
+
+    #[test]
+    fn hides_window_only_for_autostart_launches_when_requested() {
+        assert!(should_hide_main_window_on_start(true, true));
+        assert!(!should_hide_main_window_on_start(false, true));
+        assert!(!should_hide_main_window_on_start(true, false));
+        assert!(!should_hide_main_window_on_start(false, false));
     }
 }
