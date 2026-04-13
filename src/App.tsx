@@ -48,6 +48,7 @@ import type {
   AudioTargetCatalog,
   AudioTargetKind,
   ChannelView,
+  MixerCalibrationBatchResult,
   MixerCalibrationResult,
 } from "@/lib/types";
 
@@ -74,12 +75,17 @@ type CalibrationStep =
   | "saving"
   | "done";
 
+type CalibrationMode = "single" | "all";
+
 interface CalibrationState {
-  channelIndex: number;
+  mode: CalibrationMode;
+  channelIndex: number | null;
+  channelCount: number;
   step: CalibrationStep;
   startedAt: number;
   confirmEnabledAt: number;
   result: MixerCalibrationResult | null;
+  batchResult: MixerCalibrationBatchResult | null;
   error: string | null;
 }
 
@@ -220,6 +226,23 @@ function App() {
     });
     void (async () => {
       try {
+        if (calibration.mode === "all") {
+          const batchResult = await api.completeAllMixerCalibration();
+          await refreshRuntime();
+          setCalibration((current) => {
+            if (!current) return current;
+            return {
+              ...current,
+              step: "done",
+              startedAt: Date.now(),
+              confirmEnabledAt: Date.now(),
+              batchResult,
+              error: null,
+            };
+          });
+          return;
+        }
+
         const result = await api.completeMixerCalibration();
         await refreshRuntime();
         setCalibration((current) => {
@@ -358,11 +381,30 @@ function App() {
   async function beginMixerCalibration(channelIndex: number) {
     const now = Date.now();
     setCalibration({
+      mode: "single",
       channelIndex,
+      channelCount: 1,
       step: "await_min",
       startedAt: now,
       confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
       result: null,
+      batchResult: null,
+      error: null,
+    });
+    setCalibrationTick(now);
+  }
+
+  async function beginAllMixerCalibration() {
+    const now = Date.now();
+    setCalibration({
+      mode: "all",
+      channelIndex: null,
+      channelCount,
+      step: "await_min",
+      startedAt: now,
+      confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
+      result: null,
+      batchResult: null,
       error: null,
     });
     setCalibrationTick(now);
@@ -374,40 +416,55 @@ function App() {
     }
 
     if (calibration.step === "await_min") {
-      await runAction(`calibrate-start-${calibration.channelIndex}`, async () => {
-        await api.startMixerCalibration(calibration.channelIndex);
-        setCalibration((current) => {
-          if (!current || current.step !== "await_min") return current;
-          const now = Date.now();
-          return {
-            ...current,
-            step: "capture_min",
-            startedAt: now,
-            confirmEnabledAt: now,
-            error: null,
-          };
-        });
-        setCalibrationTick(Date.now());
-      });
+      await runAction(
+        calibration.mode === "all"
+          ? "calibrate-all"
+          : `calibrate-start-${calibration.channelIndex}`,
+        async () => {
+          if (calibration.mode === "all") {
+            await api.startAllMixerCalibration();
+          } else if (calibration.channelIndex !== null) {
+            await api.startMixerCalibration(calibration.channelIndex);
+          }
+
+          setCalibration((current) => {
+            if (!current || current.step !== "await_min") return current;
+            const now = Date.now();
+            return {
+              ...current,
+              step: "capture_min",
+              startedAt: now,
+              confirmEnabledAt: now,
+              error: null,
+            };
+          });
+          setCalibrationTick(Date.now());
+        },
+      );
       return;
     }
 
     if (calibration.step === "await_max") {
-      await runAction(`calibrate-max-${calibration.channelIndex}`, async () => {
-        await api.advanceMixerCalibrationStage();
-        setCalibration((current) => {
-          if (!current || current.step !== "await_max") return current;
-          const now = Date.now();
-          return {
-            ...current,
-            step: "capture_max",
-            startedAt: now,
-            confirmEnabledAt: now,
-            error: null,
-          };
-        });
-        setCalibrationTick(Date.now());
-      });
+      await runAction(
+        calibration.mode === "all"
+          ? "calibrate-all-max"
+          : `calibrate-max-${calibration.channelIndex}`,
+        async () => {
+          await api.advanceMixerCalibrationStage();
+          setCalibration((current) => {
+            if (!current || current.step !== "await_max") return current;
+            const now = Date.now();
+            return {
+              ...current,
+              step: "capture_max",
+              startedAt: now,
+              confirmEnabledAt: now,
+              error: null,
+            };
+          });
+          setCalibrationTick(Date.now());
+        },
+      );
     }
   }
 
@@ -476,10 +533,20 @@ function App() {
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="mixer">Mixer</TabsTrigger>
-            <TabsTrigger value="settings">Settings</TabsTrigger>
+          <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
 
           <TabsContent value="mixer" className="space-y-4">
+            <div className="flex items-center justify-end">
+              <Button
+                variant="outline"
+                onClick={() => void beginAllMixerCalibration()}
+                disabled={!runtime.status?.serialConnected || busy !== null || calibration !== null}
+              >
+                <Gauge className="mr-2 h-4 w-4" />
+                Skalibruj wszystkie
+              </Button>
+            </div>
             <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
               {Array.from({ length: channelCount }, (_, index) => {
                 const channel = channels.find((entry) => entry.index === index);
@@ -493,7 +560,11 @@ function App() {
                     hasCalibration={Boolean(draftSettings.serial.mixerCalibration[index])}
                     catalog={audioCatalog}
                     catalogLoading={loadingCatalog}
-                    calibrating={busy === `calibrate-${index}` || calibration?.channelIndex === index}
+                    calibrating={
+                      busy === `calibrate-${index}` ||
+                      calibration?.mode === "all" ||
+                      calibration?.channelIndex === index
+                    }
                     canCalibrate={Boolean(runtime.status?.serialConnected)}
                     onCalibrate={() => void beginMixerCalibration(index)}
                     onTargetsChange={(next) => {
@@ -908,32 +979,79 @@ function CalibrationOverlay({
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const isAllCalibration = state.mode === "all";
   const confirmVisible = state.step === "await_min" || state.step === "await_max";
   const isCapturing = state.step === "capture_min" || state.step === "capture_max";
+  const title = isAllCalibration
+    ? "All mixers calibration"
+    : `Mixer ${state.channelIndex !== null ? state.channelIndex + 1 : "?"} calibration`;
   const waitingText =
     state.step === "await_min"
-      ? "Set this dial to minimum, then confirm to start a 5-second stability capture."
+      ? isAllCalibration
+        ? "Set every dial to minimum, then confirm to start a 5-second stability capture."
+        : "Set this dial to minimum, then confirm to start a 5-second stability capture."
       : state.step === "capture_min"
-        ? "Keep the dial at minimum and do not move it."
+        ? isAllCalibration
+          ? "Keep every dial at minimum and do not move it."
+          : "Keep the dial at minimum and do not move it."
         : state.step === "await_max"
-          ? "Set this dial to maximum, then confirm to start a 5-second stability capture."
+          ? isAllCalibration
+            ? "Set every dial to maximum, then confirm to start a 5-second stability capture."
+            : "Set this dial to maximum, then confirm to start a 5-second stability capture."
           : state.step === "capture_max"
-            ? "Keep the dial at maximum and do not move it."
+            ? isAllCalibration
+              ? "Keep every dial at maximum and do not move it."
+              : "Keep the dial at maximum and do not move it."
             : state.step === "saving"
-              ? "Building adaptive profile from captured samples."
-              : "Calibration profile was saved for this mixer.";
+              ? isAllCalibration
+                ? "Building adaptive profiles from captured samples."
+                : "Building adaptive profile from captured samples."
+              : isAllCalibration
+                ? "Calibration profiles were saved for every mixer."
+                : "Calibration profile was saved for this mixer.";
   const stepLabel =
     state.step === "await_min"
-      ? "Step 1 of 2: Set minimum and confirm"
+      ? isAllCalibration
+        ? "Step 1 of 2: Set all minimums and confirm"
+        : "Step 1 of 2: Set minimum and confirm"
       : state.step === "capture_min"
-        ? "Step 1 of 2: Capturing minimum"
+        ? isAllCalibration
+          ? "Step 1 of 2: Capturing all minimums"
+          : "Step 1 of 2: Capturing minimum"
         : state.step === "await_max"
-          ? "Step 2 of 2: Set maximum and confirm"
+          ? isAllCalibration
+            ? "Step 2 of 2: Set all maximums and confirm"
+            : "Step 2 of 2: Set maximum and confirm"
           : state.step === "capture_max"
-            ? "Step 2 of 2: Capturing maximum"
+            ? isAllCalibration
+              ? "Step 2 of 2: Capturing all maximums"
+              : "Step 2 of 2: Capturing maximum"
             : state.step === "saving"
-              ? "Processing profile"
+              ? isAllCalibration
+                ? "Processing profiles"
+                : "Processing profile"
               : "Calibration complete";
+  const batchSummary =
+    state.batchResult && state.batchResult.results.length > 0
+      ? state.batchResult.results.reduce(
+          (acc, entry) => {
+            acc.count += 1;
+            acc.effectiveRange += entry.result.quality.effectiveRange;
+            acc.minJitter += entry.result.quality.minJitter;
+            acc.maxJitter += entry.result.quality.maxJitter;
+            return acc;
+          },
+          { count: 0, effectiveRange: 0, minJitter: 0, maxJitter: 0 },
+        )
+      : null;
+  const batchAverage =
+    batchSummary && batchSummary.count > 0
+      ? {
+          effectiveRange: batchSummary.effectiveRange / batchSummary.count,
+          minJitter: batchSummary.minJitter / batchSummary.count,
+          maxJitter: batchSummary.maxJitter / batchSummary.count,
+        }
+      : null;
 
   return (
     <div className="calibration-cinematic fixed inset-0 z-50">
@@ -942,7 +1060,7 @@ function CalibrationOverlay({
         <div className="w-full max-w-4xl rounded-3xl border border-white/20 bg-black/35 p-6 shadow-2xl backdrop-blur-xl md:p-10">
           <p className="text-sm uppercase tracking-[0.32em] text-white/70">{stepLabel}</p>
           <h2 className="mt-3 text-3xl font-semibold leading-tight text-white md:text-5xl">
-            Mixer {state.channelIndex + 1} calibration
+            {title}
           </h2>
           <p className="mt-4 max-w-2xl text-base text-white/80 md:text-lg">{waitingText}</p>
 
@@ -956,8 +1074,9 @@ function CalibrationOverlay({
             <div className="rounded-2xl border border-white/20 bg-white/5 p-4 md:col-span-2">
               <p className="text-xs uppercase tracking-[0.24em] text-white/60">What is measured</p>
               <p className="mt-2 text-white/85">
-                Real dial range and micro-jitter are learned for this mixer, then mapped to stable
-                0-100% output with edge snap and noise gating.
+                {isAllCalibration
+                  ? "Real dial ranges and micro-jitter are learned for every mixer at once, then mapped to stable 0-100% output with edge snap and noise gating."
+                  : "Real dial range and micro-jitter are learned for this mixer, then mapped to stable 0-100% output with edge snap and noise gating."}
               </p>
             </div>
           </div>
@@ -968,13 +1087,28 @@ function CalibrationOverlay({
             </p>
           ) : null}
 
-          {state.step === "done" && state.result ? (
+          {state.step === "done" && (state.result || state.batchResult) ? (
             <div className="mt-6 rounded-2xl border border-emerald-300/30 bg-emerald-500/10 p-4 text-sm text-emerald-100">
-              <p>
-                Effective range: {(state.result.quality.effectiveRange * 100).toFixed(1)}%, min
-                jitter: {(state.result.quality.minJitter * 100).toFixed(2)}%, max jitter:{" "}
-                {(state.result.quality.maxJitter * 100).toFixed(2)}%.
-              </p>
+              {state.result ? (
+                <p>
+                  Effective range: {(state.result.quality.effectiveRange * 100).toFixed(1)}%, min
+                  jitter: {(state.result.quality.minJitter * 100).toFixed(2)}%, max jitter:{" "}
+                  {(state.result.quality.maxJitter * 100).toFixed(2)}%.
+                </p>
+              ) : null}
+              {state.batchResult ? (
+                <p>
+                  Saved {batchSummary?.count ?? 0} calibration profiles.
+                  {batchAverage ? (
+                    <>
+                      {" "}
+                      Average effective range: {(batchAverage.effectiveRange * 100).toFixed(1)}%,
+                      min jitter: {(batchAverage.minJitter * 100).toFixed(2)}%, max jitter:{" "}
+                      {(batchAverage.maxJitter * 100).toFixed(2)}%.
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
