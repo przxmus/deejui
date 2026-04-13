@@ -4,24 +4,27 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::process::Command;
 
-use windows::core::{Error as WinError, Interface, PWSTR};
 use windows::core::HRESULT;
+use windows::core::{Error as WinError, Interface, PWSTR};
+use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, RPC_E_CHANGED_MODE};
-use windows::Win32::Media::Audio::{
-    eCapture, eMultimedia, eRender, DEVICE_STATE_ACTIVE,
-    IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2, IMMDevice,
-    IMMDeviceCollection, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
-};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{
+    eCapture, eMultimedia, eRender, IAudioSessionControl, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator, ISimpleAudioVolume,
+    MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+};
+use windows::Win32::System::Com::StructuredStorage::PropVariantClear;
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    keybd_event, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VK_MEDIA_NEXT_TRACK,
-    VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
+    keybd_event, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
+    VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
@@ -32,7 +35,10 @@ use crate::domain::models::ButtonAction;
 pub struct WindowsAudioBackend;
 
 impl WindowsAudioBackend {
-    fn with_com_context<T>(&self, f: impl FnOnce() -> AudioBackendResult<T>) -> AudioBackendResult<T> {
+    fn with_com_context<T>(
+        &self,
+        f: impl FnOnce() -> AudioBackendResult<T>,
+    ) -> AudioBackendResult<T> {
         let _guard = ComGuard::new()?;
         f()
     }
@@ -64,11 +70,23 @@ impl WindowsAudioBackend {
         }
     }
 
-    fn endpoint_volume_for_device(&self, device: &IMMDevice) -> AudioBackendResult<IAudioEndpointVolume> {
-        unsafe { device.Activate(CLSCTX_ALL, None).map_err(windows_error_to_backend) }
+    fn endpoint_volume_for_device(
+        &self,
+        device: &IMMDevice,
+    ) -> AudioBackendResult<IAudioEndpointVolume> {
+        unsafe {
+            device
+                .Activate(CLSCTX_ALL, None)
+                .map_err(windows_error_to_backend)
+        }
     }
 
-    fn set_endpoint_volume(&self, device: &IMMDevice, level: f32, muted: bool) -> AudioBackendResult<()> {
+    fn set_endpoint_volume(
+        &self,
+        device: &IMMDevice,
+        level: f32,
+        muted: bool,
+    ) -> AudioBackendResult<()> {
         let endpoint = self.endpoint_volume_for_device(device)?;
         unsafe {
             endpoint
@@ -95,7 +113,8 @@ impl WindowsAudioBackend {
         for idx in 0..count {
             let device = unsafe { collection.Item(idx).map_err(windows_error_to_backend)? };
             let id = self.device_id(&device)?;
-            if id.to_lowercase().contains(&requested) {
+            let name = device_friendly_name(&device).unwrap_or_else(|| id.clone());
+            if id.to_lowercase().contains(&requested) || name.to_lowercase().contains(&requested) {
                 return Ok(Some(device));
             }
         }
@@ -108,7 +127,11 @@ impl WindowsAudioBackend {
         pwstr_to_string(raw_id)
     }
 
-    fn set_session_volume(simple: &ISimpleAudioVolume, level: f32, muted: bool) -> AudioBackendResult<()> {
+    fn set_session_volume(
+        simple: &ISimpleAudioVolume,
+        level: f32,
+        muted: bool,
+    ) -> AudioBackendResult<()> {
         unsafe {
             simple
                 .SetMute(muted, std::ptr::null())
@@ -127,8 +150,11 @@ impl WindowsAudioBackend {
         mut f: impl FnMut(String, bool, &ISimpleAudioVolume) -> AudioBackendResult<()>,
     ) -> AudioBackendResult<()> {
         let endpoint = self.get_default_endpoint(false)?;
-        let session_manager: IAudioSessionManager2 =
-            unsafe { endpoint.Activate(CLSCTX_ALL, None).map_err(windows_error_to_backend)? };
+        let session_manager: IAudioSessionManager2 = unsafe {
+            endpoint
+                .Activate(CLSCTX_ALL, None)
+                .map_err(windows_error_to_backend)?
+        };
         let sessions = unsafe {
             session_manager
                 .GetSessionEnumerator()
@@ -180,7 +206,12 @@ impl AudioBackend for WindowsAudioBackend {
         })
     }
 
-    fn set_process_volume(&self, process_name: &str, level: f32, muted: bool) -> AudioBackendResult<()> {
+    fn set_process_volume(
+        &self,
+        process_name: &str,
+        level: f32,
+        muted: bool,
+    ) -> AudioBackendResult<()> {
         self.with_com_context(|| {
             let expected = normalize_process_name(process_name);
             self.for_each_render_session(|name, is_system, simple| {
@@ -227,10 +258,16 @@ impl AudioBackend for WindowsAudioBackend {
                     return Ok(());
                 }
                 let normalized = normalize_process_name(&name);
-                if excluded.iter().any(|candidate| process_name_matches(&normalized, candidate)) {
+                if excluded
+                    .iter()
+                    .any(|candidate| process_name_matches(&normalized, candidate))
+                {
                     return Ok(());
                 }
-                if mapped.iter().any(|candidate| process_name_matches(&normalized, candidate)) {
+                if mapped
+                    .iter()
+                    .any(|candidate| process_name_matches(&normalized, candidate))
+                {
                     return Ok(());
                 }
                 Self::set_session_volume(simple, level, muted)?;
@@ -319,7 +356,10 @@ fn media_virtual_key(action: ButtonAction) -> Option<u8> {
     }
 }
 
-fn list_devices(backend: &WindowsAudioBackend, capture: bool) -> AudioBackendResult<Vec<AudioDevice>> {
+fn list_devices(
+    backend: &WindowsAudioBackend,
+    capture: bool,
+) -> AudioBackendResult<Vec<AudioDevice>> {
     let collection = backend.get_device_collection(capture)?;
     let count = unsafe { collection.GetCount().map_err(windows_error_to_backend)? };
     let mut devices = Vec::new();
@@ -327,13 +367,26 @@ fn list_devices(backend: &WindowsAudioBackend, capture: bool) -> AudioBackendRes
     for idx in 0..count {
         let device = unsafe { collection.Item(idx).map_err(windows_error_to_backend)? };
         let id = backend.device_id(&device)?;
-        devices.push(AudioDevice {
-            id: id.clone(),
-            name: id,
-        });
+        let name = device_friendly_name(&device).unwrap_or_else(|| id.clone());
+        devices.push(AudioDevice { id, name });
     }
 
     Ok(devices)
+}
+
+fn device_friendly_name(device: &IMMDevice) -> Option<String> {
+    let store = unsafe { device.OpenPropertyStore(STGM_READ).ok()? };
+    let mut value = unsafe { store.GetValue(&PKEY_Device_FriendlyName).ok()? };
+    let name = unsafe {
+        let inner = &value.Anonymous.Anonymous;
+        if inner.vt != VT_LPWSTR || inner.Anonymous.pwszVal.is_null() {
+            None
+        } else {
+            inner.Anonymous.pwszVal.to_string().ok()
+        }
+    };
+    let _ = unsafe { PropVariantClear(&mut value) };
+    name.filter(|current| !current.trim().is_empty())
 }
 
 fn list_tasklist_processes() -> BTreeSet<String> {
@@ -374,14 +427,7 @@ fn process_name_from_pid(pid: u32) -> Option<String> {
         return None;
     }
 
-    let handle = unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION,
-            false,
-            pid,
-        )
-        .ok()?
-    };
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()? };
 
     let result = query_process_image_name(handle);
     unsafe {
@@ -424,9 +470,7 @@ fn current_process_name() -> Option<String> {
 }
 
 fn process_name_matches(actual: &str, expected: &str) -> bool {
-    actual.eq_ignore_ascii_case(expected)
-        || actual.contains(expected)
-        || expected.contains(actual)
+    actual.eq_ignore_ascii_case(expected) || actual.contains(expected) || expected.contains(actual)
 }
 
 fn normalize_process_name(name: &str) -> String {
@@ -439,9 +483,9 @@ fn pwstr_to_string(value: PWSTR) -> AudioBackendResult<String> {
         if value.is_null() {
             return Ok(String::new());
         }
-        value
-            .to_string()
-            .map_err(|err| AudioBackendError::OperationFailed(format!("pwstr decode failed: {err}")))
+        value.to_string().map_err(|err| {
+            AudioBackendError::OperationFailed(format!("pwstr decode failed: {err}"))
+        })
     }
 }
 
