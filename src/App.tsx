@@ -83,11 +83,15 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (activeTab !== "mixer") {
+      return;
+    }
+    void refreshAudioCatalog(false);
     const timer = window.setInterval(() => {
       void refreshAudioCatalog(false);
-    }, 2500);
+    }, 10000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [activeTab]);
 
   useEffect(() => {
     if (!draftSettings || !isDirty) return;

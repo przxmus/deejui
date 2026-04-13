@@ -30,6 +30,8 @@ export function useRuntimeModel(): RuntimeModel {
   );
   const [status, setStatus] = useState<RuntimeStatusSnapshot | null>(null);
   const bootstrappedRef = useRef(false);
+  const pendingStatusRef = useRef<RuntimeStatusSnapshot | null>(null);
+  const statusFrameRef = useRef<number | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -79,12 +81,27 @@ export function useRuntimeModel(): RuntimeModel {
   useEffect(() => {
     let unlisten: UnlistenFn | null = null;
     void listen<RuntimeStatusSnapshot>("runtime://status", (event) => {
-      setStatus(event.payload);
+      pendingStatusRef.current = event.payload;
+      if (statusFrameRef.current !== null) {
+        return;
+      }
+
+      statusFrameRef.current = window.requestAnimationFrame(() => {
+        statusFrameRef.current = null;
+        const nextStatus = pendingStatusRef.current;
+        pendingStatusRef.current = null;
+        if (nextStatus) {
+          setStatus(nextStatus);
+        }
+      });
     }).then((dispose) => {
       unlisten = dispose;
     });
 
     return () => {
+      if (statusFrameRef.current !== null) {
+        window.cancelAnimationFrame(statusFrameRef.current);
+      }
       if (unlisten) {
         unlisten();
       }

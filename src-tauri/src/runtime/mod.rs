@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
@@ -83,6 +84,7 @@ pub struct RuntimeState<R: Runtime> {
     audio_service: AudioService<PlatformBackend>,
     serial_connected: RwLock<bool>,
     serial_error: RwLock<Option<String>>,
+    last_frame_status_emit: Mutex<Option<Instant>>,
 }
 
 impl<R: Runtime> RuntimeState<R> {
@@ -111,6 +113,7 @@ impl<R: Runtime> RuntimeState<R> {
             audio_service: AudioService::new(backend),
             serial_connected: RwLock::new(false),
             serial_error: RwLock::new(None),
+            last_frame_status_emit: Mutex::new(None),
         })
     }
 
@@ -446,6 +449,9 @@ impl<R: Runtime> RuntimeState<R> {
             }
             HardwareEvent::Frame(frame) => {
                 let _ = self.apply_frame(frame).await;
+                if !self.should_emit_frame_status().await {
+                    return;
+                }
             }
             HardwareEvent::ProtocolError(reason) => {
                 *self.serial_error.write().await = Some(reason);
@@ -453,6 +459,20 @@ impl<R: Runtime> RuntimeState<R> {
         }
 
         self.emit_runtime_update().await;
+    }
+
+    async fn should_emit_frame_status(&self) -> bool {
+        let now = Instant::now();
+        let mut last_emit = self.last_frame_status_emit.lock().await;
+        if last_emit
+            .map(|last| now.duration_since(last) < Duration::from_millis(33))
+            .unwrap_or(false)
+        {
+            return false;
+        }
+
+        *last_emit = Some(now);
+        true
     }
 
     async fn apply_frame(&self, frame: crate::domain::protocol::ParsedFrame) -> Result<(), String> {
