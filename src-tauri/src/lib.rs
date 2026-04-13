@@ -18,8 +18,8 @@ use crate::domain::models::{AppSettings, AudioTarget, ProfileCollection};
 use crate::domain::profiles::ProfileManager;
 use crate::persistence::AppPersistence;
 use crate::runtime::{
-    AudioTargetCatalog, BootstrapState, MixerCalibrationProgress, RuntimeState,
-    RuntimeStatusSnapshot,
+    AudioTargetCatalog, BootstrapState, MixerCalibrationBatchResult, MixerCalibrationProgress,
+    RuntimeState, RuntimeStatusSnapshot,
 };
 
 type DesktopRuntimeState = RuntimeState<tauri::Wry>;
@@ -149,6 +149,13 @@ async fn cmd_start_mixer_calibration(
 }
 
 #[tauri::command]
+async fn cmd_start_all_mixer_calibration(
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<(), String> {
+    state.runtime.start_all_mixer_calibration().await
+}
+
+#[tauri::command]
 fn cmd_advance_mixer_calibration_stage(
     state: tauri::State<'_, SharedAppState>,
 ) -> Result<MixerCalibrationProgress, String> {
@@ -173,6 +180,13 @@ async fn cmd_complete_mixer_calibration(
     state: tauri::State<'_, SharedAppState>,
 ) -> Result<MixerCalibrationResult, String> {
     state.runtime.complete_mixer_calibration().await
+}
+
+#[tauri::command]
+async fn cmd_complete_all_mixer_calibration(
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<MixerCalibrationBatchResult, String> {
+    state.runtime.complete_all_mixer_calibration().await
 }
 
 #[tauri::command]
@@ -325,10 +339,12 @@ pub fn run() {
             cmd_set_channel_targets,
             cmd_apply_virtual_slider_values,
             cmd_start_mixer_calibration,
+            cmd_start_all_mixer_calibration,
             cmd_advance_mixer_calibration_stage,
             cmd_pause_mixer_calibration_capture,
             cmd_cancel_mixer_calibration,
             cmd_complete_mixer_calibration,
+            cmd_complete_all_mixer_calibration,
             cmd_show_main_window
         ])
         .build(tauri::generate_context!())

@@ -147,3 +147,12 @@ export interface MixerCalibrationResult {
   profile: MixerCalibrationProfile;
   quality: CalibrationQuality;
 }
+
+export interface MixerCalibrationBatchEntry {
+  channelIndex: number;
+  result: MixerCalibrationResult;
+}
+
+export interface MixerCalibrationBatchResult {
+  results: MixerCalibrationBatchEntry[];
+}

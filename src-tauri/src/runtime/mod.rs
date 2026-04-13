@@ -91,12 +91,45 @@ pub struct MixerCalibrationProgress {
 }
 
 #[derive(Debug)]
-struct MixerCalibrationSession {
-    channel_index: usize,
-    stage: MixerCalibrationStage,
-    capturing: bool,
+struct MixerCalibrationSamples {
     min_samples: Vec<f32>,
     max_samples: Vec<f32>,
+}
+
+impl Default for MixerCalibrationSamples {
+    fn default() -> Self {
+        Self {
+            min_samples: Vec::new(),
+            max_samples: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum MixerCalibrationTarget {
+    Single(usize),
+    All,
+}
+
+#[derive(Debug)]
+struct MixerCalibrationSession {
+    target: MixerCalibrationTarget,
+    stage: MixerCalibrationStage,
+    capturing: bool,
+    samples: HashMap<usize, MixerCalibrationSamples>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixerCalibrationBatchEntry {
+    pub channel_index: usize,
+    pub result: MixerCalibrationResult,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixerCalibrationBatchResult {
+    pub results: Vec<MixerCalibrationBatchEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -479,11 +512,10 @@ impl<R: Runtime> RuntimeState<R> {
             .lock()
             .map_err(|_| "failed to lock calibration state".to_string())?;
         *guard = Some(MixerCalibrationSession {
-            channel_index,
+            target: MixerCalibrationTarget::Single(channel_index),
             stage: MixerCalibrationStage::Min,
             capturing: true,
-            min_samples: Vec::new(),
-            max_samples: Vec::new(),
+            samples: HashMap::from([(channel_index, MixerCalibrationSamples::default())]),
         });
         Ok(MixerCalibrationProgress {
             channel_index,
@@ -491,6 +523,24 @@ impl<R: Runtime> RuntimeState<R> {
             min_samples: 0,
             max_samples: 0,
         })
+    }
+
+    pub async fn start_all_mixer_calibration(&self) -> Result<(), String> {
+        if !*self.serial_connected.read().await {
+            return Err("serial connection is required for calibration".to_string());
+        }
+
+        let mut guard = self
+            .mixer_calibration_session
+            .lock()
+            .map_err(|_| "failed to lock calibration state".to_string())?;
+        *guard = Some(MixerCalibrationSession {
+            target: MixerCalibrationTarget::All,
+            stage: MixerCalibrationStage::Min,
+            capturing: true,
+            samples: HashMap::new(),
+        });
+        Ok(())
     }
 
     pub fn advance_mixer_calibration_stage(&self) -> Result<MixerCalibrationProgress, String> {
@@ -507,11 +557,23 @@ impl<R: Runtime> RuntimeState<R> {
 
         session.stage = MixerCalibrationStage::Max;
         session.capturing = true;
+        let channel_index = match session.target {
+            MixerCalibrationTarget::Single(channel_index) => channel_index,
+            MixerCalibrationTarget::All => 0,
+        };
         Ok(MixerCalibrationProgress {
-            channel_index: session.channel_index,
+            channel_index,
             stage: session.stage,
-            min_samples: session.min_samples.len(),
-            max_samples: session.max_samples.len(),
+            min_samples: session
+                .samples
+                .get(&channel_index)
+                .map(|samples| samples.min_samples.len())
+                .unwrap_or_default(),
+            max_samples: session
+                .samples
+                .get(&channel_index)
+                .map(|samples| samples.max_samples.len())
+                .unwrap_or_default(),
         })
     }
 
@@ -525,11 +587,23 @@ impl<R: Runtime> RuntimeState<R> {
             .ok_or_else(|| "no calibration session in progress".to_string())?;
 
         session.capturing = false;
+        let channel_index = match session.target {
+            MixerCalibrationTarget::Single(channel_index) => channel_index,
+            MixerCalibrationTarget::All => 0,
+        };
         Ok(MixerCalibrationProgress {
-            channel_index: session.channel_index,
+            channel_index,
             stage: session.stage,
-            min_samples: session.min_samples.len(),
-            max_samples: session.max_samples.len(),
+            min_samples: session
+                .samples
+                .get(&channel_index)
+                .map(|samples| samples.min_samples.len())
+                .unwrap_or_default(),
+            max_samples: session
+                .samples
+                .get(&channel_index)
+                .map(|samples| samples.max_samples.len())
+                .unwrap_or_default(),
         })
     }
 
@@ -540,7 +614,7 @@ impl<R: Runtime> RuntimeState<R> {
     }
 
     pub async fn complete_mixer_calibration(&self) -> Result<MixerCalibrationResult, String> {
-        let (channel_index, min_samples, max_samples) = {
+        let (channel_index, samples) = {
             let mut guard = self
                 .mixer_calibration_session
                 .lock()
@@ -548,14 +622,21 @@ impl<R: Runtime> RuntimeState<R> {
             let session = guard
                 .take()
                 .ok_or_else(|| "no calibration session in progress".to_string())?;
-            (
-                session.channel_index,
-                session.min_samples,
-                session.max_samples,
-            )
+            match session.target {
+                MixerCalibrationTarget::Single(channel_index) => {
+                    (channel_index, session.samples)
+                }
+                MixerCalibrationTarget::All => {
+                    return Err("all-channel calibration is in progress; use the batch completion command".to_string());
+                }
+            }
         };
 
-        let result = calibrate_mixer(&min_samples, &max_samples).ok_or_else(|| {
+        let sample_set = samples
+            .get(&channel_index)
+            .ok_or_else(|| "missing calibration samples for channel".to_string())?;
+
+        let result = calibrate_mixer(&sample_set.min_samples, &sample_set.max_samples).ok_or_else(|| {
             "not enough stable data captured; keep dial still for both 5-second steps".to_string()
         })?;
 
@@ -570,6 +651,64 @@ impl<R: Runtime> RuntimeState<R> {
         self.save_settings(settings).await?;
 
         Ok(result)
+    }
+
+    pub async fn complete_all_mixer_calibration(&self) -> Result<MixerCalibrationBatchResult, String> {
+        let sample_sets = {
+            let mut guard = self
+                .mixer_calibration_session
+                .lock()
+                .map_err(|_| "failed to lock calibration state".to_string())?;
+            let session = guard
+                .take()
+                .ok_or_else(|| "no calibration session in progress".to_string())?;
+            match session.target {
+                MixerCalibrationTarget::All => session.samples,
+                MixerCalibrationTarget::Single(_) => {
+                    return Err("single-channel calibration is in progress; use the regular completion command".to_string());
+                }
+            }
+        };
+
+        if sample_sets.is_empty() {
+            return Err("no calibration samples captured".to_string());
+        }
+
+        let mut sorted_samples = sample_sets.into_iter().collect::<Vec<_>>();
+        sorted_samples.sort_by_key(|(channel_index, _)| *channel_index);
+
+        let mut results = Vec::with_capacity(sorted_samples.len());
+        for (channel_index, sample_set) in sorted_samples {
+            let result = calibrate_mixer(&sample_set.min_samples, &sample_set.max_samples).ok_or_else(|| {
+                format!(
+                    "not enough stable data captured for mixer {}; keep every dial still for both 5-second steps",
+                    channel_index + 1
+                )
+            })?;
+            results.push(MixerCalibrationBatchEntry {
+                channel_index,
+                result,
+            });
+        }
+
+        let mut settings = self.settings.read().await.clone();
+        let highest_channel_index = results
+            .iter()
+            .map(|entry| entry.channel_index)
+            .max()
+            .unwrap_or_default();
+        if settings.serial.mixer_calibration.len() <= highest_channel_index {
+            settings
+                .serial
+                .mixer_calibration
+                .resize(highest_channel_index + 1, None);
+        }
+        for entry in &results {
+            settings.serial.mixer_calibration[entry.channel_index] = Some(entry.result.profile);
+        }
+        self.save_settings(settings).await?;
+
+        Ok(MixerCalibrationBatchResult { results })
     }
 
     pub async fn set_channel_mute(&self, channel_index: usize, muted: bool) -> Result<(), String> {
@@ -762,25 +901,29 @@ impl<R: Runtime> RuntimeState<R> {
         let Some(session) = guard.as_mut() else {
             return;
         };
-        if session.channel_index != channel_index {
-            return;
-        }
         if !session.capturing {
             return;
         }
+        if let MixerCalibrationTarget::Single(target_channel_index) = session.target {
+            if target_channel_index != channel_index {
+                return;
+            }
+        }
 
         let sample = normalized.clamp(0.0, 1.0);
-        match session.stage {
+        let stage = session.stage;
+        let samples = session.samples.entry(channel_index).or_default();
+        match stage {
             MixerCalibrationStage::Min => {
-                session.min_samples.push(sample);
-                if session.min_samples.len() > 2_000 {
-                    session.min_samples.drain(0..200);
+                samples.min_samples.push(sample);
+                if samples.min_samples.len() > 2_000 {
+                    samples.min_samples.drain(0..200);
                 }
             }
             MixerCalibrationStage::Max => {
-                session.max_samples.push(sample);
-                if session.max_samples.len() > 2_000 {
-                    session.max_samples.drain(0..200);
+                samples.max_samples.push(sample);
+                if samples.max_samples.len() > 2_000 {
+                    samples.max_samples.drain(0..200);
                 }
             }
         }
