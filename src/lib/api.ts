@@ -7,6 +7,7 @@ import type {
   BootstrapState,
   RuntimeStatusSnapshot,
 } from "@/lib/types";
+import { normalizeSettingsForSave } from "@/lib/settings";
 
 export async function bootstrap(): Promise<BootstrapState> {
   return invoke<BootstrapState>("cmd_bootstrap");
@@ -17,7 +18,7 @@ export async function getStatus(): Promise<RuntimeStatusSnapshot> {
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
-  return invoke("cmd_save_settings", { settings });
+  return invoke("cmd_save_settings", { settings: normalizeSettingsForSave(settings) });
 }
 
 export async function listSerialPorts(): Promise<string[]> {

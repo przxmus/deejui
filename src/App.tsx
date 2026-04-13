@@ -287,10 +287,10 @@ function App() {
                     catalogLoading={loadingCatalog}
                     onTargetsChange={(next) => {
                       patchSettings((current) => {
-                        const sliderTargets = [...current.sliderTargets];
-                        if (sliderTargets.length <= index) {
-                          sliderTargets.length = index + 1;
-                        }
+                        const sliderTargets = Array.from(
+                          { length: Math.max(current.sliderTargets.length, index + 1) },
+                          (_, targetIndex) => current.sliderTargets[targetIndex] ?? [],
+                        );
                         sliderTargets[index] = next;
                         return {
                           ...current,
