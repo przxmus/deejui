@@ -92,6 +92,7 @@ pub struct MixerCalibrationProgress {
 struct MixerCalibrationSession {
     channel_index: usize,
     stage: MixerCalibrationStage,
+    capturing: bool,
     min_samples: Vec<f32>,
     max_samples: Vec<f32>,
 }
@@ -400,6 +401,7 @@ impl<R: Runtime> RuntimeState<R> {
         *guard = Some(MixerCalibrationSession {
             channel_index,
             stage: MixerCalibrationStage::Min,
+            capturing: true,
             min_samples: Vec::new(),
             max_samples: Vec::new(),
         });
@@ -424,6 +426,25 @@ impl<R: Runtime> RuntimeState<R> {
         }
 
         session.stage = MixerCalibrationStage::Max;
+        session.capturing = true;
+        Ok(MixerCalibrationProgress {
+            channel_index: session.channel_index,
+            stage: session.stage,
+            min_samples: session.min_samples.len(),
+            max_samples: session.max_samples.len(),
+        })
+    }
+
+    pub fn pause_mixer_calibration_capture(&self) -> Result<MixerCalibrationProgress, String> {
+        let mut guard = self
+            .mixer_calibration_session
+            .lock()
+            .map_err(|_| "failed to lock calibration state".to_string())?;
+        let session = guard
+            .as_mut()
+            .ok_or_else(|| "no calibration session in progress".to_string())?;
+
+        session.capturing = false;
         Ok(MixerCalibrationProgress {
             channel_index: session.channel_index,
             stage: session.stage,
@@ -661,6 +682,9 @@ impl<R: Runtime> RuntimeState<R> {
             return;
         };
         if session.channel_index != channel_index {
+            return;
+        }
+        if !session.capturing {
             return;
         }
 

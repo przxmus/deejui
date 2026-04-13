@@ -89,6 +89,10 @@ export async function advanceMixerCalibrationStage(): Promise<MixerCalibrationPr
   return invoke("cmd_advance_mixer_calibration_stage");
 }
 
+export async function pauseMixerCalibrationCapture(): Promise<MixerCalibrationProgress> {
+  return invoke("cmd_pause_mixer_calibration_capture");
+}
+
 export async function cancelMixerCalibration(): Promise<void> {
   return invoke("cmd_cancel_mixer_calibration");
 }

@@ -63,6 +63,7 @@ const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
 
 const TARGET_ICON_CLASS = "h-5 w-5 shrink-0 text-muted-foreground";
 const CALIBRATION_STEP_MS = 5_000;
+const CALIBRATION_CONFIRM_LOCK_MS = 3_000;
 
 type CalibrationStep =
   | "await_min"
@@ -76,6 +77,7 @@ interface CalibrationState {
   channelIndex: number;
   step: CalibrationStep;
   startedAt: number;
+  confirmEnabledAt: number;
   result: MixerCalibrationResult | null;
   error: string | null;
 }
@@ -157,7 +159,13 @@ function App() {
   }, [draftSettings, runtime.status?.serialConnected, serialPorts]);
 
   useEffect(() => {
-    if (!calibration || (calibration.step !== "capture_min" && calibration.step !== "capture_max")) {
+    if (
+      !calibration ||
+      (calibration.step !== "await_min" &&
+        calibration.step !== "capture_min" &&
+        calibration.step !== "await_max" &&
+        calibration.step !== "capture_max")
+    ) {
       return;
     }
 
@@ -177,15 +185,31 @@ function App() {
     }
 
     if (calibration.step === "capture_min") {
-      setCalibration((current) => {
-        if (!current || current.step !== "capture_min") return current;
-        return {
-          ...current,
-          step: "await_max",
-          startedAt: Date.now(),
-          error: null,
-        };
-      });
+      void (async () => {
+        try {
+          await api.pauseMixerCalibrationCapture();
+          setCalibration((current) => {
+            if (!current || current.step !== "capture_min") return current;
+            const now = Date.now();
+            return {
+              ...current,
+              step: "await_max",
+              startedAt: now,
+              confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
+              error: null,
+            };
+          });
+        } catch (error) {
+          setCalibration((current) => {
+            if (!current) return current;
+            return {
+              ...current,
+              step: "await_min",
+              error: error instanceof Error ? error.message : String(error),
+            };
+          });
+        }
+      })();
       return;
     }
 
@@ -203,6 +227,7 @@ function App() {
             ...current,
             step: "done",
             startedAt: Date.now(),
+            confirmEnabledAt: Date.now(),
             result,
             error: null,
           };
@@ -214,6 +239,7 @@ function App() {
             ...current,
             step: "await_max",
             startedAt: Date.now(),
+            confirmEnabledAt: Date.now() + CALIBRATION_CONFIRM_LOCK_MS,
             error: error instanceof Error ? error.message : String(error),
           };
         });
@@ -236,6 +262,10 @@ function App() {
       ? Math.max(CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt), 0)
       : 0;
   const calibrationRemainingSeconds = Math.ceil(calibrationRemainingMs / 1000);
+  const calibrationConfirmLockMs = calibration
+    ? Math.max(calibration.confirmEnabledAt - calibrationTick, 0)
+    : 0;
+  const calibrationConfirmLockSeconds = Math.ceil(calibrationConfirmLockMs / 1000);
 
   async function runAction(name: string, work: () => Promise<void>) {
     setBusy(name);
@@ -323,14 +353,16 @@ function App() {
   }
 
   async function beginMixerCalibration(channelIndex: number) {
+    const now = Date.now();
     setCalibration({
       channelIndex,
       step: "await_min",
-      startedAt: Date.now(),
+      startedAt: now,
+      confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
       result: null,
       error: null,
     });
-    setCalibrationTick(Date.now());
+    setCalibrationTick(now);
   }
 
   async function confirmCalibrationStep() {
@@ -343,10 +375,12 @@ function App() {
         await api.startMixerCalibration(calibration.channelIndex);
         setCalibration((current) => {
           if (!current || current.step !== "await_min") return current;
+          const now = Date.now();
           return {
             ...current,
             step: "capture_min",
-            startedAt: Date.now(),
+            startedAt: now,
+            confirmEnabledAt: now,
             error: null,
           };
         });
@@ -360,10 +394,12 @@ function App() {
         await api.advanceMixerCalibrationStage();
         setCalibration((current) => {
           if (!current || current.step !== "await_max") return current;
+          const now = Date.now();
           return {
             ...current,
             step: "capture_max",
-            startedAt: Date.now(),
+            startedAt: now,
+            confirmEnabledAt: now,
             error: null,
           };
         });
@@ -608,7 +644,12 @@ function App() {
         <CalibrationOverlay
           state={calibration}
           remainingSeconds={calibrationRemainingSeconds}
-          confirmDisabled={calibrationActionBusy || calibration.step === "saving"}
+          confirmLockSeconds={calibrationConfirmLockSeconds}
+          confirmDisabled={
+            calibrationActionBusy ||
+            calibrationConfirmLockMs > 0 ||
+            calibration.step === "saving"
+          }
           onConfirm={() => void confirmCalibrationStep()}
           onClose={() => void closeCalibration()}
         />
@@ -852,12 +893,14 @@ function ChannelCard({
 function CalibrationOverlay({
   state,
   remainingSeconds,
+  confirmLockSeconds,
   confirmDisabled,
   onConfirm,
   onClose,
 }: {
   state: CalibrationState;
   remainingSeconds: number;
+  confirmLockSeconds: number;
   confirmDisabled: boolean;
   onConfirm: () => void;
   onClose: () => void;
@@ -935,7 +978,7 @@ function CalibrationOverlay({
           <div className="mt-8 flex items-center justify-end">
             {confirmVisible ? (
               <Button className="mr-2" onClick={onConfirm} disabled={confirmDisabled}>
-                Confirm position
+                {confirmLockSeconds > 0 ? `Read first (${confirmLockSeconds}s)` : "Confirm position"}
               </Button>
             ) : null}
             <Button

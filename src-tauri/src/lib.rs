@@ -156,6 +156,13 @@ fn cmd_advance_mixer_calibration_stage(
 }
 
 #[tauri::command]
+fn cmd_pause_mixer_calibration_capture(
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<MixerCalibrationProgress, String> {
+    state.runtime.pause_mixer_calibration_capture()
+}
+
+#[tauri::command]
 fn cmd_cancel_mixer_calibration(state: tauri::State<'_, SharedAppState>) -> Result<(), String> {
     state.runtime.cancel_mixer_calibration();
     Ok(())
@@ -319,6 +326,7 @@ pub fn run() {
             cmd_apply_virtual_slider_values,
             cmd_start_mixer_calibration,
             cmd_advance_mixer_calibration_stage,
+            cmd_pause_mixer_calibration_capture,
             cmd_cancel_mixer_calibration,
             cmd_complete_mixer_calibration,
             cmd_show_main_window
