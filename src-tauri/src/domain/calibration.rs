@@ -74,7 +74,7 @@ pub fn map_with_calibration(input: f32, profile: &MixerCalibrationProfile, previ
         normalized = 1.0;
     }
 
-    let stability_gate = (profile.noise_gate * 0.5).clamp(0.001, 0.05);
+    let stability_gate = ((profile.noise_gate / denominator) * 2.5).clamp(0.012, 0.06);
     if (normalized - previous).abs() < stability_gate {
         previous.clamp(0.0, 1.0)
     } else {
@@ -129,6 +129,32 @@ mod tests {
         let previous = 0.45;
         let output = map_with_calibration(0.458, &profile, previous);
         assert!((output - previous).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn suppresses_one_percent_mid_range_jitter_even_with_clean_edges() {
+        let profile = MixerCalibrationProfile {
+            min_input: 0.0,
+            max_input: 1.0,
+            noise_gate: 0.002,
+            edge_snap: 0.01,
+        };
+
+        let output = map_with_calibration(0.76, &profile, 0.75);
+        assert!((output - 0.75).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn still_allows_intentional_mid_range_moves() {
+        let profile = MixerCalibrationProfile {
+            min_input: 0.0,
+            max_input: 1.0,
+            noise_gate: 0.002,
+            edge_snap: 0.01,
+        };
+
+        let output = map_with_calibration(0.78, &profile, 0.75);
+        assert!((output - 0.78).abs() < f32::EPSILON);
     }
 
     #[test]
