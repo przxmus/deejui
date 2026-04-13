@@ -10,14 +10,13 @@ Lekka aplikacja `Tauri + React + shadcn` inspirowana `deej` i funkcjonalnie mapo
   - `10000/10001`
   - `0/1` (legacy)
 - Obsługa `9999` jako inline mute dla kanału.
-- Profile ustawień (create/switch/rename/delete).
 - Mapowanie targetów kanału (`master/system/process/current/unmapped/input/output/microphone`).
 - Tray-first lifecycle:
   - zamknięcie okna niszczy webview (frontend ubity),
   - proces zostaje w tray,
   - kliknięcie tray odtwarza okno.
 - Autostart systemowy (domyślnie `on`), start ukryty przy autostarcie (domyślnie `off`).
-- UI oparte o domyślny dark `shadcn/ui` (mixer, profile, przyciski, ustawienia, preview overlay).
+- UI oparte o domyślny dark `shadcn/ui` (mixer, przyciski, ustawienia).
 
 ## Uruchamianie
 

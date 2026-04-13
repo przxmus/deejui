@@ -1,6 +1,6 @@
 # Feature Parity: DeejNG -> deejui
 
-Status na dzień: `2026-04-12`
+Status na dzień: `2026-04-13`
 
 ## Macierz pokrycia
 
@@ -22,11 +22,9 @@ Status na dzień: `2026-04-12`
 | Kanały | Per-channel mute | Implemented | manual + command tests |
 | Przyciski | Media actions | Implemented | manual (OS media keys) |
 | Przyciski | Mute channel / global mute | Implemented | manual |
-| Profile | Create / switch / rename / delete | Implemented | testy profili (Rust) |
 | Persistence | `settings.json` + `profiles.json` | Implemented | testy persistence (Rust) |
 | UI | shadcn dashboard | Implemented | `npm run build` |
-| UI | Kanały + target mapping + button mapping | Implemented | manual |
-| UI | Preview overlay | Implemented (in-window overlay) | manual |
+| UI | Kanały + target picker (process/device/file) + button mapping | Implemented | manual |
 | UI | Domyślny dark shadcn/ui | Implemented | `npm run build`, manual |
 | Lifecycle | Close window -> tray + destroy webview | Implemented | manual |
 | Lifecycle | Odtwarzanie okna z tray | Implemented | manual |
@@ -39,7 +37,6 @@ Rust (`cargo test --lib`):
 
 - krzywe głośności: normalizacja/inwersja/exponential/smoothing,
 - parser protokołu serial (raw/normalized/inline-mute/buttons),
-- manager profili,
 - persistence JSON (settings/profiles),
 - dispatch audio service (mock backend).
 
@@ -79,6 +76,6 @@ Frontend (`npm test`):
    - media: play/pause, next, previous, stop,
    - mute channel i global mute.
 
-6. **UI/Overlay**
+6. **UI**
    - sprawdź wszystkie zakładki UI,
-   - sprawdź overlay preview (opacity/timeout).
+   - sprawdź target picker (procesy + wybór `.exe` z pliku).
