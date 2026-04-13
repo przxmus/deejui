@@ -488,8 +488,13 @@ mod tests {
     }
 
     #[test]
-    fn non_zero_level_keeps_volume_unmuted_when_not_explicitly_muted() {
-        assert!(!should_mute(0.25, false));
+    fn sub_full_volume_is_muted_even_when_not_explicitly_muted() {
+        assert!(should_mute(0.75, false));
+    }
+
+    #[test]
+    fn full_volume_stays_unmuted_when_not_explicitly_muted() {
+        assert!(!should_mute(1.0, false));
     }
 
     #[test]
@@ -515,7 +520,7 @@ fn normalize_process_name(name: &str) -> String {
 }
 
 fn should_mute(level: f32, muted: bool) -> bool {
-    muted || level <= 0.0
+    muted || level < 1.0
 }
 
 fn pwstr_to_string(value: PWSTR) -> AudioBackendResult<String> {
