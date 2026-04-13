@@ -32,8 +32,14 @@ export interface AudioDevice {
   name: string;
 }
 
+export interface ProcessCatalogItem {
+  processName: string;
+  windowTitle: string;
+  iconLetter: string;
+}
+
 export interface AudioTargetCatalog {
-  runningProcesses: string[];
+  runningProcesses: ProcessCatalogItem[];
   inputDevices: AudioDevice[];
   outputDevices: AudioDevice[];
 }

@@ -348,14 +348,6 @@ function App() {
                     }
                   />
                   <ToggleCard
-                    label="Disable smoothing"
-                    description="Apply raw serial values."
-                    checked={draftSettings.disableSmoothing}
-                    onChange={(checked) =>
-                      patchSettings((current) => ({ ...current, disableSmoothing: checked }))
-                    }
-                  />
-                  <ToggleCard
                     label="Use exponential curve"
                     description="Improve low-end precision."
                     checked={draftSettings.useExponentialVolume}
@@ -580,9 +572,14 @@ function ChannelCard({
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__none__">Select running process</SelectItem>
-                      {processOptions.map((processName) => (
-                        <SelectItem key={processName} value={processName}>
-                          {processName}
+                      {processOptions.map((processItem) => (
+                        <SelectItem key={`${processItem.processName}-${processItem.windowTitle}`} value={processItem.processName}>
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-muted text-[10px] font-semibold">
+                              {processItem.iconLetter}
+                            </span>
+                            <span>{processItem.windowTitle}</span>
+                          </div>
                         </SelectItem>
                       ))}
                     </SelectContent>
