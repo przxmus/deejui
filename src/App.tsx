@@ -28,27 +28,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useRuntimeModel } from "@/hooks/useRuntime";
 import * as api from "@/lib/api";
-import { upsertButtonMapping } from "@/lib/mapping";
 import type {
   AppSettings,
   AudioTarget,
   AudioTargetCatalog,
   AudioTargetKind,
-  ButtonAction,
-  ButtonMapping,
   ChannelView,
 } from "@/lib/types";
-
-const BUTTON_ACTIONS: { value: ButtonAction; label: string }[] = [
-  { value: "none", label: "No action" },
-  { value: "media_play_pause", label: "Play / pause" },
-  { value: "media_next", label: "Next track" },
-  { value: "media_previous", label: "Previous track" },
-  { value: "media_stop", label: "Stop playback" },
-  { value: "mute_channel", label: "Mute channel" },
-  { value: "global_mute", label: "Global mute" },
-  { value: "toggle_input_output", label: "Toggle I/O" },
-];
 
 const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
   { value: "process", label: "Process (.exe)" },
@@ -136,12 +122,6 @@ function App() {
     const detected = channels.length;
     return Math.max(configured, detected, 4);
   }, [channels.length, draftSettings?.sliderTargets.length]);
-  const buttonCount = useMemo(() => {
-    const configured = draftSettings?.buttonMappings.length ?? 0;
-    const detected = runtime.status?.buttonStates.length ?? 0;
-    return Math.max(configured, detected);
-  }, [draftSettings?.buttonMappings.length, runtime.status?.buttonStates.length]);
-
   const visibleError = actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
 
   async function runAction(name: string, work: () => Promise<void>) {
@@ -271,7 +251,6 @@ function App() {
             <StatusItem label="Serial" value={runtime.status?.serialConnected ? "Connected" : "Offline"} />
             <StatusItem label="Port" value={draftSettings.serial.comPort ?? "Not selected"} />
             <StatusItem label="Mixers" value={String(channelCount)} />
-            <StatusItem label="Buttons" value={buttonCount === 0 ? "Detecting..." : String(buttonCount)} />
           </CardContent>
         </Card>
 
@@ -284,9 +263,8 @@ function App() {
         ) : null}
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="mixer">Mixer</TabsTrigger>
-            <TabsTrigger value="buttons">Buttons</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
 
@@ -328,84 +306,6 @@ function App() {
                 );
               })}
             </div>
-          </TabsContent>
-
-          <TabsContent value="buttons">
-            <Card>
-              <CardHeader>
-                <CardTitle>Hardware buttons</CardTitle>
-                <CardDescription>
-                  Button count is detected from incoming hardware frames.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                {buttonCount === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No buttons detected yet. Press any hardware button to detect count.
-                  </p>
-                ) : null}
-                <div className="grid gap-4 lg:grid-cols-2">
-                  {Array.from({ length: buttonCount }, (_, index) => {
-                    const mapping = getButtonMapping(draftSettings.buttonMappings, index);
-                    const pressed = runtime.status?.buttonStates[index] ?? false;
-                    return (
-                      <div key={index} className="rounded-lg border bg-card p-4">
-                        <div className="mb-4 flex items-center justify-between">
-                          <div>
-                            <p className="text-sm font-medium">Button {index + 1}</p>
-                            <p className="text-xs text-muted-foreground">{mapping.friendlyName}</p>
-                          </div>
-                          <Badge variant={pressed ? "default" : "secondary"}>
-                            {pressed ? "Pressed" : "Idle"}
-                          </Badge>
-                        </div>
-                        <div className="grid gap-4">
-                          <div className="space-y-2">
-                            <Label>Display name</Label>
-                            <Input
-                              value={mapping.friendlyName}
-                              onChange={(event) =>
-                                patchSettings((current) => ({
-                                  ...current,
-                                  buttonMappings: upsertButtonMapping(current.buttonMappings, {
-                                    ...mapping,
-                                    friendlyName: event.currentTarget.value,
-                                  }),
-                                }))
-                              }
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label>Action</Label>
-                            <Select
-                              value={mapping.action}
-                              onValueChange={(value) =>
-                                patchSettings((current) => ({
-                                  ...current,
-                                  buttonMappings: upsertButtonMapping(current.buttonMappings, {
-                                    ...mapping,
-                                    action: value as ButtonAction,
-                                  }),
-                                }))
-                              }
-                            >
-                              <SelectTrigger><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                {BUTTON_ACTIONS.map((action) => (
-                                  <SelectItem key={action.value} value={action.value}>
-                                    {action.label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
           </TabsContent>
 
           <TabsContent value="settings">
@@ -463,21 +363,6 @@ function App() {
                       patchSettings((current) => ({ ...current, useExponentialVolume: checked }))
                     }
                   />
-                  <div className="space-y-2">
-                    <Label>Exponential factor</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      step={0.1}
-                      value={draftSettings.exponentialVolumeFactor}
-                      onChange={(event) =>
-                        patchSettings((current) => ({
-                          ...current,
-                          exponentialVolumeFactor: Number(event.currentTarget.value) || 1,
-                        }))
-                      }
-                    />
-                  </div>
                 </CardContent>
               </Card>
 
@@ -524,28 +409,6 @@ function App() {
                           }))
                         }
                       />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Button value mode</Label>
-                      <Select
-                        value={draftSettings.serial.buttonValueMode}
-                        onValueChange={(value) =>
-                          patchSettings((current) => ({
-                            ...current,
-                            serial: {
-                              ...current.serial,
-                              buttonValueMode: value as AppSettings["serial"]["buttonValueMode"],
-                            },
-                          }))
-                        }
-                      >
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="auto">Auto detect</SelectItem>
-                          <SelectItem value="legacy_binary">Legacy 0/1</SelectItem>
-                          <SelectItem value="extended">Extended 10000/10001</SelectItem>
-                        </SelectContent>
-                      </Select>
                     </div>
                   </div>
                   <ToggleCard
@@ -820,15 +683,6 @@ function ToggleCard({
       <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </div>
   );
-}
-
-function getButtonMapping(source: ButtonMapping[], index: number): ButtonMapping {
-  return source.find((mapping) => mapping.buttonIndex === index) ?? {
-    buttonIndex: index,
-    action: "none",
-    targetChannelIndex: null,
-    friendlyName: `Button ${index + 1}`,
-  };
 }
 
 export default App;
