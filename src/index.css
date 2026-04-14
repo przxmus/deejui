@@ -63,6 +63,12 @@
     user-select: text;
   }
 
+  *:focus,
+  *:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
   img,
   svg {
     pointer-events: none;
