@@ -1054,25 +1054,18 @@ fn icon_letter_for_process(process_name: &str) -> String {
 
 #[cfg(windows)]
 fn build_process_catalog_items(_raw_processes: Vec<String>) -> Vec<ProcessCatalogItem> {
-    use std::collections::BTreeMap;
-
     let windows = list_main_window_processes();
     let mut seen = std::collections::BTreeSet::new();
-    let mut icon_cache = BTreeMap::new();
     let mut items = Vec::new();
 
     for window in windows {
         let key = window.process_name.to_ascii_lowercase();
         if seen.insert(key) {
-            let icon_data_url = icon_cache
-                .entry(window.process_path.clone())
-                .or_insert_with(|| process_icon_data_url(&window.process_path))
-                .clone();
             items.push(ProcessCatalogItem {
                 process_name: window.process_name.clone(),
                 window_title: window.window_title,
                 icon_letter: icon_letter_for_process(&window.process_name),
-                icon_data_url,
+                icon_data_url: None,
             });
         }
     }
@@ -1097,7 +1090,6 @@ fn build_process_catalog_items(raw_processes: Vec<String>) -> Vec<ProcessCatalog
 #[derive(Debug, Clone)]
 struct MainWindowProcess {
     process_name: String,
-    process_path: String,
     window_title: String,
 }
 
@@ -1209,7 +1201,6 @@ fn list_main_window_processes() -> Vec<MainWindowProcess> {
 
         entries.push(MainWindowProcess {
             process_name,
-            process_path,
             window_title: title,
         });
         BOOL(1)
@@ -1223,139 +1214,6 @@ fn list_main_window_processes() -> Vec<MainWindowProcess> {
         );
     }
     entries
-}
-
-#[cfg(windows)]
-fn process_icon_data_url(process_path: &str) -> Option<String> {
-    use base64::engine::general_purpose::STANDARD;
-    use base64::Engine;
-    use image::{ImageBuffer, ImageEncoder, Rgba};
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::HANDLE;
-    use windows::Win32::Graphics::Gdi::{
-        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
-    };
-    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
-    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON};
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL};
-
-    const ICON_SIZE: i32 = 48;
-
-    let wide_path = OsStr::new(process_path)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect::<Vec<_>>();
-    let mut file_info = SHFILEINFOW::default();
-    let result = unsafe {
-        SHGetFileInfoW(
-            PCWSTR(wide_path.as_ptr()),
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            Some(&mut file_info),
-            std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON,
-        )
-    };
-    if result == 0 || file_info.hIcon.0.is_null() {
-        return None;
-    }
-
-    let bitmap_info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: ICON_SIZE,
-            biHeight: -ICON_SIZE,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let mut bits = std::ptr::null_mut();
-    let hdc = unsafe { CreateCompatibleDC(None) };
-    if hdc.0.is_null() {
-        let _ = unsafe { DestroyIcon(file_info.hIcon) };
-        return None;
-    }
-
-    let bitmap = match unsafe {
-        CreateDIBSection(
-            Some(hdc),
-            &bitmap_info,
-            DIB_RGB_COLORS,
-            &mut bits,
-            None::<HANDLE>,
-            0,
-        )
-    } {
-        Ok(bitmap) => bitmap,
-        Err(_) => {
-            unsafe {
-                let _ = DeleteDC(hdc);
-                let _ = DestroyIcon(file_info.hIcon);
-            }
-            return None;
-        }
-    };
-
-    let old_object = unsafe { SelectObject(hdc, HGDIOBJ(bitmap.0)) };
-    let drawn = unsafe {
-        DrawIconEx(
-            hdc,
-            0,
-            0,
-            file_info.hIcon,
-            ICON_SIZE,
-            ICON_SIZE,
-            0,
-            None,
-            DI_NORMAL,
-        )
-        .is_ok()
-    };
-
-    let pixel_count = (ICON_SIZE * ICON_SIZE) as usize;
-    let bgra = if drawn && !bits.is_null() {
-        unsafe { std::slice::from_raw_parts(bits as *const u8, pixel_count * 4) }
-            .chunks_exact(4)
-            .flat_map(|pixel| [pixel[2], pixel[1], pixel[0], pixel[3]])
-            .collect::<Vec<_>>()
-    } else {
-        Vec::new()
-    };
-
-    unsafe {
-        if !old_object.0.is_null() {
-            let _ = SelectObject(hdc, old_object);
-        }
-        let _ = DeleteObject(HGDIOBJ(bitmap.0));
-        let _ = DeleteDC(hdc);
-        let _ = DestroyIcon(file_info.hIcon);
-    }
-
-    if bgra.is_empty() {
-        return None;
-    }
-
-    let image = ImageBuffer::<Rgba<u8>, _>::from_raw(ICON_SIZE as u32, ICON_SIZE as u32, bgra)?;
-    let mut png = Vec::new();
-    let encoder = image::codecs::png::PngEncoder::new(&mut png);
-    if encoder
-        .write_image(
-            image.as_raw(),
-            ICON_SIZE as u32,
-            ICON_SIZE as u32,
-            image::ExtendedColorType::Rgba8,
-        )
-        .is_err()
-    {
-        return None;
-    }
-
-    Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
 }
 
 pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
