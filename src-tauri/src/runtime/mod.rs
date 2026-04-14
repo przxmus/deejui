@@ -144,6 +144,13 @@ struct AudioApplyState {
     muted: bool,
 }
 
+#[derive(Debug, Clone)]
+struct PendingTargetState {
+    target: AudioTarget,
+    level: f32,
+    muted: bool,
+}
+
 #[derive(Debug, Default)]
 struct AudioApplyCache {
     targets: HashMap<AudioApplyKey, AudioApplyState>,
@@ -724,10 +731,12 @@ impl<R: Runtime> RuntimeState<R> {
             .get(channel_index)
             .cloned()
             .unwrap_or_default();
-        self.audio_service
-            .apply_channel_targets(&targets, level, muted, &mapped, &excluded)
-            .map_err(|err| err.to_string())?;
-        self.record_applied_targets(&targets, level, muted).await;
+        let mut pending_target_states = HashMap::new();
+        for target in targets {
+            merge_target_state(&mut pending_target_states, target, level, muted);
+        }
+        self.apply_pending_target_states_if_changed(pending_target_states, &mapped, &excluded)
+            .await?;
         drop(channels);
         self.emit_runtime_update().await;
         Ok(())
@@ -834,6 +843,7 @@ impl<R: Runtime> RuntimeState<R> {
         let settings = self.settings.read().await.clone();
         let mapped = mapped_process_targets(&settings);
         let excluded = excluded_processes(&settings);
+        let mut pending_target_states: HashMap<AudioApplyKey, PendingTargetState> = HashMap::new();
 
         let mut channels = self.channels.write().await;
         if channels.len() < frame.sliders.len() {
@@ -879,17 +889,22 @@ impl<R: Runtime> RuntimeState<R> {
                 .get(idx)
                 .cloned()
                 .unwrap_or_default();
-            if !targets.is_empty() {
-                self.apply_channel_targets_if_changed(
-                    &targets,
+            for target in targets {
+                merge_target_state(
+                    &mut pending_target_states,
+                    target,
                     channel.smoothed_level,
                     effective_mute,
-                    &mapped,
-                    &excluded,
-                )
-                .await?;
+                );
             }
         }
+
+        self.apply_pending_target_states_if_changed(
+            pending_target_states,
+            &mapped,
+            &excluded,
+        )
+        .await?;
 
         Ok(())
     }
@@ -934,45 +949,44 @@ impl<R: Runtime> RuntimeState<R> {
         let _ = self.app.emit("runtime://status", &snapshot);
     }
 
-    async fn apply_channel_targets_if_changed(
+    async fn apply_pending_target_states_if_changed(
         &self,
-        targets: &[AudioTarget],
-        level: f32,
-        muted: bool,
+        pending_target_states: HashMap<AudioApplyKey, PendingTargetState>,
         mapped_processes: &HashSet<String>,
         excluded_from_unmapped: &HashSet<String>,
     ) -> Result<(), String> {
-        let targets_to_apply = {
+        let states_to_apply = {
             let cache = self.audio_apply_cache.lock().await;
-            targets
-                .iter()
-                .filter(|target| cache.should_apply(target, level, muted))
-                .cloned()
+            pending_target_states
+                .into_values()
+                .filter(|state| cache.should_apply(&state.target, state.level, state.muted))
                 .collect::<Vec<_>>()
         };
 
-        if targets_to_apply.is_empty() {
+        if states_to_apply.is_empty() {
             return Ok(());
         }
 
-        self.audio_service
-            .apply_channel_targets(
-                &targets_to_apply,
-                level,
-                muted,
-                mapped_processes,
-                excluded_from_unmapped,
-            )
-            .map_err(|err| err.to_string())?;
-        self.record_applied_targets(&targets_to_apply, level, muted)
-            .await;
+        for state in &states_to_apply {
+            self.audio_service
+                .apply_channel_targets(
+                    std::slice::from_ref(&state.target),
+                    state.level,
+                    state.muted,
+                    mapped_processes,
+                    excluded_from_unmapped,
+                )
+                .map_err(|err| err.to_string())?;
+        }
+
+        self.record_applied_targets(&states_to_apply).await;
         Ok(())
     }
 
-    async fn record_applied_targets(&self, targets: &[AudioTarget], level: f32, muted: bool) {
+    async fn record_applied_targets(&self, states: &[PendingTargetState]) {
         let mut cache = self.audio_apply_cache.lock().await;
-        for target in targets {
-            cache.record(target, level, muted);
+        for state in states {
+            cache.record(&state.target, state.level, state.muted);
         }
     }
 }
@@ -1042,6 +1056,31 @@ fn audio_apply_key(target: &AudioTarget) -> AudioApplyKey {
         kind: target.kind,
         name: target.name.trim().to_ascii_lowercase(),
     }
+}
+
+fn merge_target_state(
+    pending_target_states: &mut HashMap<AudioApplyKey, PendingTargetState>,
+    target: AudioTarget,
+    level: f32,
+    muted: bool,
+) {
+    let key = audio_apply_key(&target);
+    let normalized_level = level.clamp(0.0, 1.0);
+
+    if let Some(current) = pending_target_states.get_mut(&key) {
+        current.level = current.level.max(normalized_level);
+        current.muted = current.muted && muted;
+        return;
+    }
+
+    pending_target_states.insert(
+        key,
+        PendingTargetState {
+            target,
+            level: normalized_level,
+            muted,
+        },
+    );
 }
 
 fn icon_letter_for_process(process_name: &str) -> String {
@@ -1226,10 +1265,12 @@ pub fn parse_button_value_mode(value: &str) -> ButtonValueMode {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use crate::domain::models::{AudioTarget, AudioTargetKind};
 
     use super::{
-        audio_apply_key, icon_letter_for_process, resolve_serial_port,
+        audio_apply_key, icon_letter_for_process, merge_target_state, resolve_serial_port,
         should_hide_main_window_on_start, AudioApplyCache,
     };
 
@@ -1266,6 +1307,26 @@ mod tests {
         };
 
         assert_eq!(audio_apply_key(&left), audio_apply_key(&right));
+    }
+
+    #[test]
+    fn merge_target_state_deduplicates_and_combines_duplicate_targets() {
+        let target = AudioTarget {
+            kind: AudioTargetKind::Process,
+            name: "Discord.exe".to_string(),
+        };
+        let mut pending = HashMap::new();
+
+        merge_target_state(&mut pending, target.clone(), 0.35, false);
+        merge_target_state(&mut pending, target, 0.8, true);
+
+        let merged = pending
+            .values()
+            .next()
+            .expect("target should be present after merge");
+        assert_eq!(pending.len(), 1);
+        assert!((merged.level - 0.8).abs() < f32::EPSILON);
+        assert!(!merged.muted);
     }
 
     #[test]
