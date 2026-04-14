@@ -885,7 +885,7 @@ function ChannelCard({
                               <img
                                 src={processItem.iconDataUrl}
                                 alt=""
-                                className="h-5 w-5 rounded-sm"
+                                className="process-icon-soft h-5 w-5 rounded-sm"
                                 aria-hidden="true"
                               />
                             ) : (
@@ -1148,7 +1148,7 @@ function TargetIcon({
         <img
           src={processItem.iconDataUrl}
           alt=""
-          className="h-5 w-5 shrink-0 rounded-sm"
+          className="process-icon-soft h-5 w-5 shrink-0 rounded-sm"
           aria-hidden="true"
         />
       );
