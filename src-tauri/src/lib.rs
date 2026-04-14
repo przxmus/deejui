@@ -275,12 +275,18 @@ fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 }
 
 fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let open_item = MenuItem::with_id(app, "open", "Open DeeJ UI", true, None::<&str>)?;
+    let open_item = MenuItem::with_id(app, "open", "Open Deej UI", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
 
-    TrayIconBuilder::with_id("deejui-tray")
+    let mut tray_builder = TrayIconBuilder::with_id("deejui-tray");
+    if let Some(icon) = app.default_window_icon().cloned() {
+        tray_builder = tray_builder.icon(icon);
+    }
+
+    tray_builder
         .menu(&menu)
+        .tooltip("Deej UI")
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => {
