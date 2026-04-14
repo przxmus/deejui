@@ -40,6 +40,10 @@ export async function disconnectSerial(): Promise<void> {
   return invoke("cmd_disconnect_serial");
 }
 
+export async function setRealtimeStatusUpdates(enabled: boolean): Promise<void> {
+  return invoke("cmd_set_realtime_status_updates", { enabled });
+}
+
 export async function switchProfile(profileName: string): Promise<void> {
   return invoke("cmd_switch_profile", { profileName });
 }

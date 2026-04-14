@@ -104,6 +104,15 @@ async fn cmd_disconnect_serial(state: tauri::State<'_, SharedAppState>) -> Resul
 }
 
 #[tauri::command]
+async fn cmd_set_realtime_status_updates(
+    state: tauri::State<'_, SharedAppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    state.runtime.set_realtime_status_updates(enabled).await;
+    Ok(())
+}
+
+#[tauri::command]
 async fn cmd_list_audio_target_catalog(
     state: tauri::State<'_, SharedAppState>,
 ) -> Result<AudioTargetCatalog, String> {
@@ -334,6 +343,7 @@ pub fn run() {
             cmd_list_audio_target_catalog,
             cmd_connect_serial,
             cmd_disconnect_serial,
+            cmd_set_realtime_status_updates,
             cmd_set_channel_mute,
             cmd_set_channel_targets,
             cmd_apply_virtual_slider_values,

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
@@ -225,6 +226,8 @@ pub struct RuntimeState<R: Runtime> {
     audio_catalog_cache: Mutex<AudioCatalogCache>,
     serial_connected: RwLock<bool>,
     serial_error: RwLock<Option<String>>,
+    realtime_status_updates: AtomicBool,
+    last_frame_status_emit: Mutex<Option<Instant>>,
     mixer_calibration_session: StdMutex<Option<MixerCalibrationSession>>,
 }
 
@@ -256,6 +259,8 @@ impl<R: Runtime> RuntimeState<R> {
             audio_catalog_cache: Mutex::new(AudioCatalogCache::default()),
             serial_connected: RwLock::new(false),
             serial_error: RwLock::new(None),
+            realtime_status_updates: AtomicBool::new(false),
+            last_frame_status_emit: Mutex::new(None),
             mixer_calibration_session: StdMutex::new(None),
         })
     }
@@ -513,6 +518,14 @@ impl<R: Runtime> RuntimeState<R> {
         *self.serial_connected.write().await = false;
         *self.serial_error.write().await = None;
         self.emit_runtime_update().await;
+    }
+
+    pub async fn set_realtime_status_updates(&self, enabled: bool) {
+        self.realtime_status_updates.store(enabled, Ordering::Relaxed);
+        if enabled {
+            *self.last_frame_status_emit.lock().await = None;
+            self.emit_runtime_update().await;
+        }
     }
 
     pub async fn start_mixer_calibration(
@@ -827,6 +840,12 @@ impl<R: Runtime> RuntimeState<R> {
             }
             HardwareEvent::Frame(frame) => {
                 let _ = self.apply_frame(frame).await;
+                if !self.realtime_status_updates.load(Ordering::Relaxed) {
+                    return;
+                }
+                if !self.should_emit_frame_status().await {
+                    return;
+                }
                 return;
             }
             HardwareEvent::ProtocolError(reason) => {
@@ -901,6 +920,20 @@ impl<R: Runtime> RuntimeState<R> {
             .await?;
 
         Ok(())
+    }
+
+    async fn should_emit_frame_status(&self) -> bool {
+        let now = Instant::now();
+        let mut last_emit = self.last_frame_status_emit.lock().await;
+        if last_emit
+            .map(|last| now.duration_since(last) < Duration::from_millis(16))
+            .unwrap_or(false)
+        {
+            return false;
+        }
+
+        *last_emit = Some(now);
+        true
     }
 
     fn record_mixer_calibration_sample(&self, channel_index: usize, normalized: f32) {
