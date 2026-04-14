@@ -25,7 +25,23 @@ npm install
 npm run tauri dev
 ```
 
-Build release:
+## Instalator
+
+Projekt ma już włączone bundlowanie Tauri, więc instalator można zbudować bez dodatkowej konfiguracji.
+
+Na Windows najprościej:
+
+```powershell
+npm run build:installer:windows
+```
+
+To:
+
+1. buduje frontend,
+2. buduje backend Tauri,
+3. generuje instalator w `src-tauri/target/release/bundle/`.
+
+Jeśli chcesz uruchomić sam bundler bez skryptu pomocniczego:
 
 ```bash
 npm run tauri build
