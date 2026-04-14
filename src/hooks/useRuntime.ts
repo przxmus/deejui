@@ -165,7 +165,7 @@ export function useRuntimeModel(): RuntimeModel {
 
       await setRealtimeStatusUpdates(false);
       await startRealtimeListener();
-      startPolling(1200);
+      startPolling(600);
     };
 
     void pollStatus();
