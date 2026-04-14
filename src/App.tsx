@@ -32,6 +32,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { useRuntimeModel } from "@/hooks/useRuntime";
 import * as api from "@/lib/api";
 import { audioTargetLabel } from "@/lib/targets";
+import {
+  getAvailableProcessesForChannel,
+  isProcessTargetAssigned,
+} from "@/lib/processes";
 import { resolveFallbackSerialPort } from "@/lib/serial";
 import type {
   AppSettings,
@@ -572,11 +576,17 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const kindNeedsName = ["process", "input_device", "output_device"].includes(kind);
-  const canAdd = !kindNeedsName || name.trim().length > 0;
+  const normalizedName = name.trim();
+  const isDuplicateProcess = kind === "process" && normalizedName.length > 0 && isProcessTargetAssigned(targets, normalizedName);
+  const canAdd = (!kindNeedsName || normalizedName.length > 0) && !isDuplicateProcess;
   const fallbackChannelName = `Channel ${index + 1}`;
   const selectedProcess = useMemo(
     () => catalog.runningProcesses.find((p) => p.processName.toLowerCase() === name.toLowerCase()),
     [catalog.runningProcesses, name]
+  );
+  const availableProcesses = useMemo(
+    () => getAvailableProcessesForChannel(catalog.runningProcesses, targets),
+    [catalog.runningProcesses, targets],
   );
   const indexedTargets = useMemo(
     () => targets.map((target, originalIndex) => ({ target, originalIndex })).reverse(),
@@ -587,7 +597,7 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
 
   function addTarget() {
     if (!canAdd) return;
-    onTargetsChange([...targets, { kind, name: kindNeedsName ? name.trim() : kind }]);
+    onTargetsChange([...targets, { kind, name: kindNeedsName ? normalizedName : kind }]);
     setName("");
   }
 
@@ -692,7 +702,7 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
                   </SelectTrigger>
                   <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
                     <SelectItem value="__none__">Select process</SelectItem>
-                    {catalog.runningProcesses.map((p: any) => (
+                    {availableProcesses.map((p: any) => (
                       <SelectItem key={`${p.processName}-${p.windowTitle}`} value={p.processName} className="text-xs">
                         <div className="flex min-w-0 items-center gap-2">
                           <ProcessCatalogIcon iconDataUrl={p.iconDataUrl} />
