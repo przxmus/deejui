@@ -520,7 +520,7 @@ fn normalize_process_name(name: &str) -> String {
 }
 
 fn should_mute(level: f32, muted: bool) -> bool {
-    muted || level <= 0.001
+    muted || level < 0.01
 }
 
 fn pwstr_to_string(value: PWSTR) -> AudioBackendResult<String> {
