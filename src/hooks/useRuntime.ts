@@ -81,6 +81,7 @@ export function useRuntimeModel(): RuntimeModel {
   useEffect(() => {
     let disposed = false;
     let pollTimer: number | null = null;
+    let frameId: number | null = null;
 
     const pollStatus = async () => {
       if (disposed || pollingRef.current) {
@@ -92,7 +93,14 @@ export function useRuntimeModel(): RuntimeModel {
         const nextStatus = await api.getStatus();
         if (!disposed) {
           setStatus(nextStatus);
+          const wasSerialConnected = serialConnectedRef.current;
           serialConnectedRef.current = nextStatus.serialConnected;
+          if (
+            wasSerialConnected !== nextStatus.serialConnected &&
+            document.visibilityState === "visible"
+          ) {
+            schedulePolling();
+          }
         }
       } catch {
         // Keep last known status when polling fails temporarily.
@@ -101,17 +109,34 @@ export function useRuntimeModel(): RuntimeModel {
       }
     };
 
-    const schedulePolling = () => {
+    const clearPolling = () => {
       if (pollTimer !== null) {
         window.clearInterval(pollTimer);
+        pollTimer = null;
       }
+      if (frameId !== null) {
+        window.cancelAnimationFrame(frameId);
+        frameId = null;
+      }
+    };
+
+    const schedulePolling = () => {
+      clearPolling();
       const isVisible = document.visibilityState === "visible";
-      const intervalMs = isVisible
-        ? (serialConnectedRef.current ? 80 : 180)
-        : 1200;
-      pollTimer = window.setInterval(() => {
-        void pollStatus();
-      }, intervalMs);
+      if (isVisible && serialConnectedRef.current) {
+        const tick = () => {
+          if (disposed) {
+            return;
+          }
+          void pollStatus();
+          frameId = window.requestAnimationFrame(tick);
+        };
+        frameId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      const intervalMs = isVisible ? 180 : 1200;
+      pollTimer = window.setInterval(() => void pollStatus(), intervalMs);
     };
 
     schedulePolling();
@@ -125,10 +150,7 @@ export function useRuntimeModel(): RuntimeModel {
     return () => {
       disposed = true;
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      if (pollTimer !== null) {
-        window.clearInterval(pollTimer);
-        pollTimer = null;
-      }
+      clearPolling();
     };
   }, []);
 
