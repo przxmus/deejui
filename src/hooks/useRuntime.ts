@@ -30,6 +30,7 @@ export function useRuntimeModel(): RuntimeModel {
   const [status, setStatus] = useState<RuntimeStatusSnapshot | null>(null);
   const bootstrappedRef = useRef(false);
   const pollingRef = useRef(false);
+  const serialConnectedRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -40,6 +41,7 @@ export function useRuntimeModel(): RuntimeModel {
       setSettings(data.settings);
       setProfiles(data.profiles);
       setStatus(data.status);
+      serialConnectedRef.current = data.status.serialConnected;
       setError(null);
       bootstrappedRef.current = true;
     } catch (err) {
@@ -90,6 +92,7 @@ export function useRuntimeModel(): RuntimeModel {
         const nextStatus = await api.getStatus();
         if (!disposed) {
           setStatus(nextStatus);
+          serialConnectedRef.current = nextStatus.serialConnected;
         }
       } catch {
         // Keep last known status when polling fails temporarily.
@@ -102,7 +105,10 @@ export function useRuntimeModel(): RuntimeModel {
       if (pollTimer !== null) {
         window.clearInterval(pollTimer);
       }
-      const intervalMs = document.visibilityState === "visible" ? 250 : 1000;
+      const isVisible = document.visibilityState === "visible";
+      const intervalMs = isVisible
+        ? (serialConnectedRef.current ? 80 : 180)
+        : 1200;
       pollTimer = window.setInterval(() => {
         void pollStatus();
       }, intervalMs);
@@ -110,11 +116,15 @@ export function useRuntimeModel(): RuntimeModel {
 
     schedulePolling();
     void pollStatus();
-    document.addEventListener("visibilitychange", schedulePolling);
+    const handleVisibilityChange = () => {
+      schedulePolling();
+      void pollStatus();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       disposed = true;
-      document.removeEventListener("visibilitychange", schedulePolling);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (pollTimer !== null) {
         window.clearInterval(pollTimer);
         pollTimer = null;
