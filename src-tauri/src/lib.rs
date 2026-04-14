@@ -231,6 +231,7 @@ fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .title("DeeJ UI")
         .inner_size(1440.0, 810.0)
         .min_inner_size(1152.0, 648.0)
+        .visible(false)
         .build()?;
     Ok(())
 }
