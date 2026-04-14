@@ -1,4 +1,3 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import * as api from "@/lib/api";
@@ -30,8 +29,7 @@ export function useRuntimeModel(): RuntimeModel {
   );
   const [status, setStatus] = useState<RuntimeStatusSnapshot | null>(null);
   const bootstrappedRef = useRef(false);
-  const pendingStatusRef = useRef<RuntimeStatusSnapshot | null>(null);
-  const statusFrameRef = useRef<number | null>(null);
+  const pollingRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -80,37 +78,46 @@ export function useRuntimeModel(): RuntimeModel {
 
   useEffect(() => {
     let disposed = false;
-    let unlisten: UnlistenFn | null = null;
-    void listen<RuntimeStatusSnapshot>("runtime://status", (event) => {
-      pendingStatusRef.current = event.payload;
-      if (statusFrameRef.current !== null) {
+    let pollTimer: number | null = null;
+
+    const pollStatus = async () => {
+      if (disposed || pollingRef.current) {
         return;
       }
 
-      statusFrameRef.current = window.requestAnimationFrame(() => {
-        statusFrameRef.current = null;
-        const nextStatus = pendingStatusRef.current;
-        pendingStatusRef.current = null;
-        if (nextStatus) {
+      pollingRef.current = true;
+      try {
+        const nextStatus = await api.getStatus();
+        if (!disposed) {
           setStatus(nextStatus);
         }
-      });
-    }).then((dispose) => {
-      if (disposed) {
-        dispose();
-        return;
+      } catch {
+        // Keep last known status when polling fails temporarily.
+      } finally {
+        pollingRef.current = false;
       }
-      unlisten = dispose;
-    });
+    };
+
+    const schedulePolling = () => {
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+      }
+      const intervalMs = document.visibilityState === "visible" ? 250 : 1000;
+      pollTimer = window.setInterval(() => {
+        void pollStatus();
+      }, intervalMs);
+    };
+
+    schedulePolling();
+    void pollStatus();
+    document.addEventListener("visibilitychange", schedulePolling);
 
     return () => {
       disposed = true;
-      if (statusFrameRef.current !== null) {
-        window.cancelAnimationFrame(statusFrameRef.current);
-        statusFrameRef.current = null;
-      }
-      if (unlisten) {
-        unlisten();
+      document.removeEventListener("visibilitychange", schedulePolling);
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
       }
     };
   }, []);
