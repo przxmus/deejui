@@ -573,7 +573,6 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
   const kindNeedsName = ["process", "input_device", "output_device"].includes(kind);
   const canAdd = !kindNeedsName || name.trim().length > 0;
   const fallbackChannelName = `Channel ${index + 1}`;
-  const displayChannelName = channelName.trim() || fallbackChannelName;
 
   function addTarget() {
     if (!canAdd) return;
@@ -583,26 +582,22 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
 
   return (
     <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
-      <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-4">
+      <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-3">
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3 className="font-medium text-zinc-100 flex items-center gap-2">
-              {displayChannelName}
-              {!hasCalibration && <span className="w-2 h-2 rounded-full bg-amber-500" title="Needs Calibration" />}
-            </h3>
-            <p className="text-xs text-zinc-500 mt-1">{fallbackChannelName}</p>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <Label className="text-[11px] uppercase tracking-[0.18em] text-zinc-500">Channel name</Label>
           <Input
             value={channelName}
-            placeholder={fallbackChannelName}
+            placeholder="Nazwa kanału"
+            aria-label={`Nazwa kanału ${index + 1}`}
+            spellCheck={false}
             onChange={(e) => onChannelNameChange(e.currentTarget.value)}
-            className="h-9 bg-zinc-950/60 border-zinc-800 text-zinc-100 placeholder:text-zinc-600"
+            className={cn(
+              "h-auto min-h-0 border-0 bg-transparent p-0 text-base font-semibold text-zinc-100 shadow-none",
+              "placeholder:text-zinc-500 focus-visible:ring-0 focus-visible:ring-offset-0"
+            )}
           />
+          {!hasCalibration && <span className="mt-1.5 w-2 h-2 rounded-full bg-amber-500 shrink-0" title="Needs Calibration" />}
         </div>
+        <p className="text-xs text-zinc-500">{fallbackChannelName}</p>
       </div>
 
       <div className="p-5 flex-1 flex flex-col gap-6">
