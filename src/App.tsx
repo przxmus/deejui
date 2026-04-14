@@ -7,13 +7,12 @@ import {
   LoaderCircle,
   Mic,
   Monitor,
-  SlidersHorizontal,
+  SlidersVertical,
   Speaker,
   Trash2,
   Upload,
   Volume2,
   Settings,
-  Activity,
   Power
 } from "lucide-react";
 
@@ -296,7 +295,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-50 font-sans">
         <div className="flex flex-col items-center gap-4 animate-in fade-in duration-1000">
           <div className="relative flex items-center justify-center w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-2xl">
-            <SlidersHorizontal className="w-8 h-8 text-indigo-500 animate-pulse" />
+            <img src="/logo.svg" alt="Deej UI" className="w-8 h-8 animate-pulse" />
           </div>
           <p className="text-zinc-400 text-sm font-medium tracking-wide uppercase">Initializing Hardware</p>
         </div>
@@ -310,7 +309,7 @@ export default function App() {
       <aside className="w-64 border-r border-zinc-800/60 bg-zinc-950/50 flex flex-col">
         <div className="h-16 flex items-center px-6 border-b border-zinc-800/60">
           <div className="flex items-center gap-3 text-indigo-400">
-            <SlidersHorizontal className="w-5 h-5" />
+            <img src="/logo.svg" alt="Deej UI logo" className="w-5 h-5 shrink-0" />
             <h1 className="font-semibold text-lg tracking-tight text-zinc-100">Deej UI</h1>
           </div>
         </div>
@@ -323,7 +322,7 @@ export default function App() {
               activeTab === "mixer" ? "bg-indigo-500/10 text-indigo-400" : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50"
             )}
           >
-            <Activity className="w-4 h-4" />
+            <SlidersVertical className="w-4 h-4" />
             Channels
           </button>
           <button
