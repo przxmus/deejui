@@ -1,4 +1,4 @@
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AppWindow,
   CircleAlert,
@@ -12,21 +12,15 @@ import {
   Trash2,
   Upload,
   Volume2,
+  Settings,
+  Activity,
+  Zap,
+  Power
 } from "lucide-react";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -34,9 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useRuntimeModel } from "@/hooks/useRuntime";
 import * as api from "@/lib/api";
@@ -51,6 +43,13 @@ import type {
   MixerCalibrationBatchResult,
   MixerCalibrationResult,
 } from "@/lib/types";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
 
 const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
   { value: "process", label: "Process (.exe)" },
@@ -63,18 +62,11 @@ const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
   { value: "microphone", label: "Microphone" },
 ];
 
-const TARGET_ICON_CLASS = "h-5 w-5 shrink-0 text-muted-foreground";
+const TARGET_ICON_CLASS = "h-4 w-4 shrink-0 text-zinc-400";
 const CALIBRATION_STEP_MS = 5_000;
 const CALIBRATION_CONFIRM_LOCK_MS = 3_000;
 
-type CalibrationStep =
-  | "await_min"
-  | "capture_min"
-  | "await_max"
-  | "capture_max"
-  | "saving"
-  | "done";
-
+type CalibrationStep = "await_min" | "capture_min" | "await_max" | "capture_max" | "saving" | "done";
 type CalibrationMode = "single" | "all";
 
 interface CalibrationState {
@@ -89,9 +81,9 @@ interface CalibrationState {
   error: string | null;
 }
 
-function App() {
+export default function App() {
   const runtime = useRuntimeModel();
-  const [activeTab, setActiveTab] = useState("mixer");
+  const [activeTab, setActiveTab] = useState<"mixer" | "settings">("mixer");
   const [draftSettings, setDraftSettings] = useState<AppSettings | null>(null);
   const [serialPorts, setSerialPorts] = useState<string[]>([]);
   const [audioCatalog, setAudioCatalog] = useState<AudioTargetCatalog>({
@@ -121,20 +113,14 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      void refreshSerialPorts(false);
-    }, 5000);
+    const timer = window.setInterval(() => void refreshSerialPorts(false), 5000);
     return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    if (activeTab !== "mixer") {
-      return;
-    }
+    if (activeTab !== "mixer") return;
     void refreshAudioCatalog(false);
-    const timer = window.setInterval(() => {
-      void refreshAudioCatalog(false);
-    }, 30000);
+    const timer = window.setInterval(() => void refreshAudioCatalog(false), 30000);
     return () => window.clearInterval(timer);
   }, [activeTab]);
 
@@ -166,147 +152,67 @@ function App() {
   }, [draftSettings, runtime.status?.serialConnected, serialPorts]);
 
   useEffect(() => {
-    if (
-      !calibration ||
-      (calibration.step !== "await_min" &&
-        calibration.step !== "capture_min" &&
-        calibration.step !== "await_max" &&
-        calibration.step !== "capture_max")
-    ) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      setCalibrationTick(Date.now());
-    }, 100);
+    if (!calibration || !["await_min", "capture_min", "await_max", "capture_max"].includes(calibration.step)) return;
+    const timer = window.setInterval(() => setCalibrationTick(Date.now()), 100);
     return () => window.clearInterval(timer);
   }, [calibration]);
 
   useEffect(() => {
-    if (!calibration || (calibration.step !== "capture_min" && calibration.step !== "capture_max")) {
-      return;
-    }
+    if (!calibration || (calibration.step !== "capture_min" && calibration.step !== "capture_max")) return;
     const elapsed = calibrationTick - calibration.startedAt;
-    if (elapsed < CALIBRATION_STEP_MS) {
-      return;
-    }
+    if (elapsed < CALIBRATION_STEP_MS) return;
 
     if (calibration.step === "capture_min") {
       void (async () => {
         try {
           await api.pauseMixerCalibrationCapture();
-          setCalibration((current) => {
-            if (!current || current.step !== "capture_min") return current;
+          setCalibration((c) => {
+            if (!c || c.step !== "capture_min") return c;
             const now = Date.now();
-            return {
-              ...current,
-              step: "await_max",
-              startedAt: now,
-              confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
-              error: null,
-            };
+            return { ...c, step: "await_max", startedAt: now, confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS, error: null };
           });
         } catch (error) {
-          setCalibration((current) => {
-            if (!current) return current;
-            return {
-              ...current,
-              step: "await_min",
-              error: error instanceof Error ? error.message : String(error),
-            };
-          });
+          setCalibration((c) => c ? { ...c, step: "await_min", error: String(error) } : c);
         }
       })();
       return;
     }
 
-    setCalibration((current) => {
-      if (!current || current.step !== "capture_max") return current;
-      return { ...current, step: "saving", error: null };
-    });
+    setCalibration((c) => c && c.step === "capture_max" ? { ...c, step: "saving", error: null } : c);
     void (async () => {
       try {
         if (calibration.mode === "all") {
           const batchResult = await api.completeAllMixerCalibration();
           await refreshRuntime();
-          setCalibration((current) => {
-            if (!current) return current;
-            return {
-              ...current,
-              step: "done",
-              startedAt: Date.now(),
-              confirmEnabledAt: Date.now(),
-              batchResult,
-              error: null,
-            };
-          });
+          setCalibration((c) => c ? { ...c, step: "done", startedAt: Date.now(), confirmEnabledAt: Date.now(), batchResult, error: null } : c);
           return;
         }
-
         const result = await api.completeMixerCalibration();
         await refreshRuntime();
-        setCalibration((current) => {
-          if (!current) return current;
-          return {
-            ...current,
-            step: "done",
-            startedAt: Date.now(),
-            confirmEnabledAt: Date.now(),
-            result,
-            error: null,
-          };
-        });
+        setCalibration((c) => c ? { ...c, step: "done", startedAt: Date.now(), confirmEnabledAt: Date.now(), result, error: null } : c);
       } catch (error) {
-        setCalibration((current) => {
-          if (!current) return current;
-          return {
-            ...current,
-            step: "await_max",
-            startedAt: Date.now(),
-            confirmEnabledAt: Date.now() + CALIBRATION_CONFIRM_LOCK_MS,
-            error: error instanceof Error ? error.message : String(error),
-          };
-        });
+        setCalibration((c) => c ? { ...c, step: "await_max", startedAt: Date.now(), confirmEnabledAt: Date.now() + CALIBRATION_CONFIRM_LOCK_MS, error: String(error) } : c);
       }
     })();
   }, [calibration, calibrationTick, refreshRuntime]);
 
   const channels = runtime.status?.channels ?? [];
-  const channelCount = useMemo(() => {
-    const configured = draftSettings?.sliderTargets.length ?? 0;
-    const detected = channels.length;
-    return Math.max(configured, detected, 4);
-  }, [channels.length, draftSettings?.sliderTargets.length]);
+  const channelCount = useMemo(() => Math.max(draftSettings?.sliderTargets.length ?? 0, channels.length, 4), [channels.length, draftSettings?.sliderTargets.length]);
   const visibleError = actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
-  const calibrationActionBusy =
-    busy !== null && (busy.startsWith("calibrate-") || busy.startsWith("calibrate_"));
-  const calibrationRemainingMs =
-    calibration &&
-    (calibration.step === "capture_min" || calibration.step === "capture_max")
-      ? Math.max(CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt), 0)
-      : 0;
-  const calibrationRemainingSeconds = Math.ceil(calibrationRemainingMs / 1000);
-  const calibrationConfirmLockMs = calibration
-    ? Math.max(calibration.confirmEnabledAt - calibrationTick, 0)
-    : 0;
-  const calibrationConfirmLockSeconds = Math.ceil(calibrationConfirmLockMs / 1000);
+  const calibrationActionBusy = busy !== null && (busy.startsWith("calibrate-") || busy.startsWith("calibrate_"));
+  const calibrationRemainingMs = calibration && ["capture_min", "capture_max"].includes(calibration.step) ? Math.max(CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt), 0) : 0;
+  const calibrationConfirmLockMs = calibration ? Math.max(calibration.confirmEnabledAt - calibrationTick, 0) : 0;
 
   async function runAction(name: string, work: () => Promise<void>) {
     setBusy(name);
     setActionError(null);
-    try {
-      await work();
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(null);
-    }
+    try { await work(); }
+    catch (error) { setActionError(String(error)); }
+    finally { setBusy(null); }
   }
 
   async function refreshSerialPorts(showLoading: boolean) {
-    if (showLoading) {
-      setLoadingPorts(true);
-    }
+    if (showLoading) setLoadingPorts(true);
     try {
       const nextPorts = await api.listSerialPorts();
       setSerialPorts(nextPorts);
@@ -315,56 +221,29 @@ function App() {
         const selected = current.serial.comPort;
         const fallbackPort = resolveFallbackSerialPort(selected, nextPorts);
         if (!fallbackPort || fallbackPort === selected) return current;
-
         setIsDirty(true);
-        return {
-          ...current,
-          serial: {
-            ...current.serial,
-            comPort: fallbackPort,
-          },
-        };
+        return { ...current, serial: { ...current.serial, comPort: fallbackPort } };
       });
-    } catch {
-      setSerialPorts([]);
-    } finally {
-      if (showLoading) {
-        setLoadingPorts(false);
-      }
-    }
+    } catch { setSerialPorts([]); }
+    finally { if (showLoading) setLoadingPorts(false); }
   }
 
   async function refreshAudioCatalog(showLoading: boolean) {
-    if (showLoading) {
-      setLoadingCatalog(true);
-    }
-    try {
-      setAudioCatalog(await api.listAudioTargetCatalog());
-    } catch {
-      setAudioCatalog({ runningProcesses: [], inputDevices: [], outputDevices: [] });
-    } finally {
-      if (showLoading) {
-        setLoadingCatalog(false);
-      }
-    }
+    if (showLoading) setLoadingCatalog(true);
+    try { setAudioCatalog(await api.listAudioTargetCatalog()); }
+    catch { setAudioCatalog({ runningProcesses: [], inputDevices: [], outputDevices: [] }); }
+    finally { if (showLoading) setLoadingCatalog(false); }
   }
 
   function patchSettings(updater: (current: AppSettings) => AppSettings) {
-    setDraftSettings((current) => {
-      if (!current) return current;
-      setIsDirty(true);
-      return updater(current);
-    });
+    setDraftSettings((c) => { if (!c) return c; setIsDirty(true); return updater(c); });
   }
 
   async function connectSerial() {
     if (!draftSettings?.serial.comPort) return;
     autoConnectHandledRef.current = true;
     await runAction("connect", async () => {
-      if (isDirty) {
-        await api.saveSettings({ ...draftSettings, theme: "dark" });
-        setIsDirty(false);
-      }
+      if (isDirty) { await api.saveSettings({ ...draftSettings, theme: "dark" }); setIsDirty(false); }
       await api.connectSerial();
       await runtime.refresh();
     });
@@ -372,758 +251,446 @@ function App() {
 
   async function disconnectSerial() {
     autoConnectHandledRef.current = true;
-    await runAction("disconnect", async () => {
-      await api.disconnectSerial();
-      await runtime.refresh();
-    });
+    await runAction("disconnect", async () => { await api.disconnectSerial(); await runtime.refresh(); });
   }
 
   async function beginMixerCalibration(channelIndex: number) {
     const now = Date.now();
-    setCalibration({
-      mode: "single",
-      channelIndex,
-      channelCount: 1,
-      step: "await_min",
-      startedAt: now,
-      confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
-      result: null,
-      batchResult: null,
-      error: null,
-    });
+    setCalibration({ mode: "single", channelIndex, channelCount: 1, step: "await_min", startedAt: now, confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS, result: null, batchResult: null, error: null });
     setCalibrationTick(now);
   }
 
   async function beginAllMixerCalibration() {
     const now = Date.now();
-    setCalibration({
-      mode: "all",
-      channelIndex: null,
-      channelCount,
-      step: "await_min",
-      startedAt: now,
-      confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
-      result: null,
-      batchResult: null,
-      error: null,
-    });
+    setCalibration({ mode: "all", channelIndex: null, channelCount, step: "await_min", startedAt: now, confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS, result: null, batchResult: null, error: null });
     setCalibrationTick(now);
   }
 
   async function confirmCalibrationStep() {
-    if (!calibration) {
-      return;
-    }
-
+    if (!calibration) return;
     if (calibration.step === "await_min") {
-      await runAction(
-        calibration.mode === "all"
-          ? "calibrate-all"
-          : `calibrate-start-${calibration.channelIndex}`,
-        async () => {
-          if (calibration.mode === "all") {
-            await api.startAllMixerCalibration();
-          } else if (calibration.channelIndex !== null) {
-            await api.startMixerCalibration(calibration.channelIndex);
-          }
-
-          setCalibration((current) => {
-            if (!current || current.step !== "await_min") return current;
-            const now = Date.now();
-            return {
-              ...current,
-              step: "capture_min",
-              startedAt: now,
-              confirmEnabledAt: now,
-              error: null,
-            };
-          });
-          setCalibrationTick(Date.now());
-        },
-      );
+      await runAction(calibration.mode === "all" ? "calibrate-all" : `calibrate-start-${calibration.channelIndex}`, async () => {
+        if (calibration.mode === "all") await api.startAllMixerCalibration();
+        else if (calibration.channelIndex !== null) await api.startMixerCalibration(calibration.channelIndex);
+        setCalibration((c) => c && c.step === "await_min" ? { ...c, step: "capture_min", startedAt: Date.now(), confirmEnabledAt: Date.now(), error: null } : c);
+        setCalibrationTick(Date.now());
+      });
       return;
     }
-
     if (calibration.step === "await_max") {
-      await runAction(
-        calibration.mode === "all"
-          ? "calibrate-all-max"
-          : `calibrate-max-${calibration.channelIndex}`,
-        async () => {
-          await api.advanceMixerCalibrationStage();
-          setCalibration((current) => {
-            if (!current || current.step !== "await_max") return current;
-            const now = Date.now();
-            return {
-              ...current,
-              step: "capture_max",
-              startedAt: now,
-              confirmEnabledAt: now,
-              error: null,
-            };
-          });
-          setCalibrationTick(Date.now());
-        },
-      );
+      await runAction(calibration.mode === "all" ? "calibrate-all-max" : `calibrate-max-${calibration.channelIndex}`, async () => {
+        await api.advanceMixerCalibrationStage();
+        setCalibration((c) => c && c.step === "await_max" ? { ...c, step: "capture_max", startedAt: Date.now(), confirmEnabledAt: Date.now(), error: null } : c);
+        setCalibrationTick(Date.now());
+      });
     }
   }
 
   async function closeCalibration() {
-    try {
-      await api.cancelMixerCalibration();
-    } catch {
-      // No-op. Session might already be completed or not started.
-    }
+    try { await api.cancelMixerCalibration(); } catch {}
     setCalibration(null);
   }
 
   if (runtime.loading || !draftSettings) {
     return (
-      <main className="flex min-h-screen items-center justify-center px-6">
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <LoaderCircle className="h-4 w-4 animate-spin" />
-              Loading DeeJ UI
-            </CardTitle>
-            <CardDescription>Reading runtime state.</CardDescription>
-          </CardHeader>
-        </Card>
-      </main>
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-50 font-sans">
+        <div className="flex flex-col items-center gap-4 animate-in fade-in duration-1000">
+          <div className="relative flex items-center justify-center w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-2xl">
+            <SlidersHorizontal className="w-8 h-8 text-indigo-500 animate-pulse" />
+          </div>
+          <p className="text-zinc-400 text-sm font-medium tracking-wide uppercase">Initializing Hardware</p>
+        </div>
+      </div>
     );
   }
 
   return (
-    <main className="min-h-screen bg-background">
-      <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
-        <Card>
-          <CardHeader className="gap-4 border-b">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <SlidersHorizontal className="h-5 w-5 text-primary" />
-                  <CardTitle className="text-2xl">DeeJ UI</CardTitle>
+    <div className="flex h-screen bg-zinc-950 text-zinc-100 font-sans overflow-hidden">
+      {/* Sidebar */}
+      <aside className="w-64 border-r border-zinc-800/60 bg-zinc-950/50 flex flex-col">
+        <div className="h-16 flex items-center px-6 border-b border-zinc-800/60">
+          <div className="flex items-center gap-3 text-indigo-400">
+            <SlidersHorizontal className="w-5 h-5" />
+            <h1 className="font-semibold text-lg tracking-tight text-zinc-100">DeeJ Control</h1>
+          </div>
+        </div>
+        
+        <div className="p-4 flex-1 flex flex-col gap-2">
+          <button
+            onClick={() => setActiveTab("mixer")}
+            className={cn(
+              "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
+              activeTab === "mixer" ? "bg-indigo-500/10 text-indigo-400" : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50"
+            )}
+          >
+            <Activity className="w-4 h-4" />
+            Mixer Array
+          </button>
+          <button
+            onClick={() => setActiveTab("settings")}
+            className={cn(
+              "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
+              activeTab === "settings" ? "bg-indigo-500/10 text-indigo-400" : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50"
+            )}
+          >
+            <Settings className="w-4 h-4" />
+            Configuration
+          </button>
+        </div>
+
+        <div className="p-4 border-t border-zinc-800/60 space-y-4">
+          <div className="space-y-3">
+            <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
+              <span>Status</span>
+              {runtime.status?.serialConnected ? (
+                <span className="flex items-center gap-1.5 text-emerald-400"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Live</span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-rose-400"><span className="w-1.5 h-1.5 rounded-full bg-rose-400" /> Offline</span>
+              )}
+            </div>
+            <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
+              <span>Port</span>
+              <span className="text-zinc-300">{draftSettings.serial.comPort || "Unset"}</span>
+            </div>
+            <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
+              <span>Channels</span>
+              <span className="text-zinc-300">{channelCount} Active</span>
+            </div>
+          </div>
+          
+          <Button 
+            className={cn(
+              "w-full gap-2 transition-all",
+              runtime.status?.serialConnected 
+                ? "bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 hover:text-rose-300 border border-rose-500/20" 
+                : "bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-300 border border-emerald-500/20"
+            )}
+            variant="ghost"
+            disabled={!draftSettings.serial.comPort || busy !== null}
+            onClick={() => void (runtime.status?.serialConnected ? disconnectSerial() : connectSerial())}
+          >
+            {busy === "connect" || busy === "disconnect" ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />}
+            {runtime.status?.serialConnected ? "Disconnect Device" : "Connect Device"}
+          </Button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="flex-1 flex flex-col h-full bg-[#0a0a0c] relative">
+        <ScrollArea className="flex-1 p-8">
+          <div className="max-w-6xl mx-auto space-y-8">
+            
+            {visibleError && (
+              <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 flex items-start gap-3">
+                <CircleAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="text-sm font-semibold text-rose-300">System Alert</h4>
+                  <p className="text-sm text-rose-200/70 mt-1">{visibleError}</p>
                 </div>
-                <CardDescription className="max-w-2xl">Serial mixer for deej-compatible Arduino hardware.</CardDescription>
               </div>
-              <Button
-                onClick={() => void (runtime.status?.serialConnected ? disconnectSerial() : connectSerial())}
-                disabled={!draftSettings.serial.comPort || busy !== null}
-              >
-                {busy === "connect" || busy === "disconnect" ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}
-                {runtime.status?.serialConnected ? "Disconnect" : "Connect"}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="grid gap-3 pt-6 md:grid-cols-2 xl:grid-cols-4">
-            <StatusItem label="Serial" value={runtime.status?.serialConnected ? "Connected" : "Offline"} />
-            <StatusItem label="Port" value={draftSettings.serial.comPort ?? "Not selected"} />
-            <StatusItem label="Mixers" value={String(channelCount)} />
-          </CardContent>
-        </Card>
+            )}
 
-        {visibleError ? (
-          <Alert variant="destructive">
-            <CircleAlert className="h-4 w-4" />
-            <AlertTitle>Connection problem</AlertTitle>
-            <AlertDescription>{visibleError}</AlertDescription>
-          </Alert>
-        ) : null}
-
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="mixer">Mixer</TabsTrigger>
-          <TabsTrigger value="settings">Settings</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="mixer" className="space-y-4">
-            <div className="flex items-center justify-end">
-              <Button
-                variant="outline"
-                onClick={() => void beginAllMixerCalibration()}
-                disabled={!runtime.status?.serialConnected || busy !== null || calibration !== null}
-              >
-                <Gauge className="mr-2 h-4 w-4" />
-                Calibrate all
-              </Button>
-            </div>
-            <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
-              {Array.from({ length: channelCount }, (_, index) => {
-                const channel = channels.find((entry) => entry.index === index);
-                const targets = draftSettings.sliderTargets[index] ?? [];
-                return (
-                  <ChannelCard
-                    key={index}
-                    channel={channel}
-                    channelIndex={index}
-                    targets={targets}
-                    hasCalibration={Boolean(draftSettings.serial.mixerCalibration[index])}
-                    catalog={audioCatalog}
-                    catalogLoading={loadingCatalog}
-                    calibrating={
-                      busy === `calibrate-${index}` ||
-                      calibration?.mode === "all" ||
-                      calibration?.channelIndex === index
-                    }
-                    canCalibrate={Boolean(runtime.status?.serialConnected)}
-                    onCalibrate={() => void beginMixerCalibration(index)}
-                    onTargetsChange={(next) => {
-                      patchSettings((current) => {
-                        const sliderTargets = Array.from(
-                          { length: Math.max(current.sliderTargets.length, index + 1) },
-                          (_, targetIndex) => current.sliderTargets[targetIndex] ?? [],
-                        );
-                        sliderTargets[index] = next;
-                        return {
-                          ...current,
-                          sliderTargets,
-                        };
-                      });
-                    }}
-                  />
-                );
-              })}
-            </div>
-          </TabsContent>
-
-          <TabsContent value="settings">
-            <div className="grid gap-4 xl:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <CardTitle>General</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <ToggleCard
-                    label="Start on system boot"
-                    description="Start DeeJ UI automatically after you log in."
-                    checked={draftSettings.startOnBoot}
-                    onChange={(checked) =>
-                      patchSettings((current) => {
-                        const nextHidden = checked ? current.startHiddenOnBoot : false;
-                        return {
-                          ...current,
-                          startOnBoot: checked,
-                          startHiddenOnBoot: nextHidden,
-                        };
-                      })
-                    }
-                  />
-                  <ToggleCard
-                    label="Start hidden to tray"
-                    description="Only applies when 'Start on system boot' is enabled."
-                    checked={draftSettings.startHiddenOnBoot}
-                    disabled={!draftSettings.startOnBoot}
-                    onChange={(checked) =>
-                      patchSettings((current) => ({ ...current, startHiddenOnBoot: checked }))
-                    }
-                  />
-                  <ToggleCard
-                    label="Invert sliders"
-                    description="Flip incoming slider direction."
-                    checked={draftSettings.invertSliders}
-                    onChange={(checked) =>
-                      patchSettings((current) => ({ ...current, invertSliders: checked }))
-                    }
-                  />
-                  <ToggleCard
-                    label="Use exponential curve"
-                    description="Improve low-end precision."
-                    checked={draftSettings.useExponentialVolume}
-                    onChange={(checked) =>
-                      patchSettings((current) => ({ ...current, useExponentialVolume: checked }))
-                    }
-                  />
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Serial</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <Label>Serial port</Label>
-                    <Select
-                      value={draftSettings.serial.comPort ?? "__none__"}
-                      onValueChange={(value) =>
-                        patchSettings((current) => ({
-                          ...current,
-                          serial: { ...current.serial, comPort: value === "__none__" ? null : value },
-                        }))
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder={loadingPorts ? "Loading ports..." : "Select a port"} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">Select a port</SelectItem>
-                        {serialPorts.map((port) => (
-                          <SelectItem key={port} value={port}>{port}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+            {activeTab === "mixer" && (
+              <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-2xl font-semibold tracking-tight text-white">Mixer Array</h2>
+                    <p className="text-sm text-zinc-400 mt-1">Configure hardware slider mappings and calibration.</p>
                   </div>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label>Baud rate</Label>
-                      <Input
-                        type="number"
-                        value={draftSettings.serial.baudRate}
-                        onChange={(event) =>
-                          patchSettings((current) => ({
-                            ...current,
-                            serial: {
-                              ...current.serial,
-                              baudRate: Number(event.currentTarget.value) || current.serial.baudRate,
-                            },
-                          }))
-                        }
+                  <Button
+                    onClick={() => void beginAllMixerCalibration()}
+                    disabled={!runtime.status?.serialConnected || busy !== null || calibration !== null}
+                    className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700"
+                  >
+                    <Zap className="w-4 h-4 mr-2 text-amber-400" />
+                    Calibrate Array
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-6">
+                  {Array.from({ length: channelCount }, (_, index) => (
+                    <ChannelModule
+                      key={index}
+                      channel={channels.find((e) => e.index === index)}
+                      index={index}
+                      targets={draftSettings.sliderTargets[index] ?? []}
+                      hasCalibration={Boolean(draftSettings.serial.mixerCalibration[index])}
+                      catalog={audioCatalog}
+                      loadingCatalog={loadingCatalog}
+                      calibrating={busy === `calibrate-${index}` || calibration?.mode === "all" || calibration?.channelIndex === index}
+                      canCalibrate={Boolean(runtime.status?.serialConnected)}
+                      onCalibrate={() => void beginMixerCalibration(index)}
+                      onTargetsChange={(next: AudioTarget[]) => {
+                        patchSettings((current) => {
+                          const sliderTargets = Array.from(
+                            { length: Math.max(current.sliderTargets.length, index + 1) },
+                            (_, ti) => current.sliderTargets[ti] ?? []
+                          );
+                          sliderTargets[index] = next;
+                          return { ...current, sliderTargets };
+                        });
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "settings" && (
+              <div className="max-w-4xl space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                <div>
+                  <h2 className="text-2xl font-semibold tracking-tight text-white">Configuration</h2>
+                  <p className="text-sm text-zinc-400 mt-1">Manage core system behavior and serial connectivity.</p>
+                </div>
+
+                <div className="grid gap-6 md:grid-cols-2">
+                  <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
+                    <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
+                      <h3 className="font-medium text-zinc-200">System Behavior</h3>
+                    </div>
+                    <div className="p-5 space-y-6">
+                      <SettingToggle 
+                        label="Launch on System Boot" 
+                        desc="Automatically start DeeJ UI when you log in." 
+                        checked={draftSettings.startOnBoot}
+                        onChange={(c) => patchSettings((s) => ({ ...s, startOnBoot: c, startHiddenOnBoot: c ? s.startHiddenOnBoot : false }))}
+                      />
+                      <SettingToggle 
+                        label="Launch Minimized" 
+                        desc="Start silently in the system tray." 
+                        checked={draftSettings.startHiddenOnBoot}
+                        disabled={!draftSettings.startOnBoot}
+                        onChange={(c) => patchSettings((s) => ({ ...s, startHiddenOnBoot: c }))}
+                      />
+                      <SettingToggle 
+                        label="Invert Hardware Sliders" 
+                        desc="Flip the read direction of incoming physical sliders." 
+                        checked={draftSettings.invertSliders}
+                        onChange={(c) => patchSettings((s) => ({ ...s, invertSliders: c }))}
+                      />
+                      <SettingToggle 
+                        label="Exponential Volume Curve" 
+                        desc="Provides finer precision at lower volumes." 
+                        checked={draftSettings.useExponentialVolume}
+                        onChange={(c) => patchSettings((s) => ({ ...s, useExponentialVolume: c }))}
                       />
                     </div>
                   </div>
-                  <ToggleCard
-                    label="Reconnect automatically"
-                    description="Retry selected serial port after disconnect."
-                    checked={draftSettings.serial.reconnect}
-                    onChange={(checked) =>
-                      patchSettings((current) => ({
-                        ...current,
-                        serial: { ...current.serial, reconnect: checked },
-                      }))
-                    }
-                  />
-                  <div className="space-y-2">
-                    <Label>Unmapped exclusions (one line per exe)</Label>
-                    <Textarea
-                      rows={5}
-                      value={draftSettings.excludedFromUnmapped.join("\n")}
-                      onChange={(event) =>
-                        patchSettings((current) => ({
-                          ...current,
-                          excludedFromUnmapped: event.currentTarget.value
-                            .split("\n")
-                            .map((line) => line.trim())
-                            .filter(Boolean),
-                        }))
-                      }
-                    />
+
+                  <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
+                    <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
+                      <h3 className="font-medium text-zinc-200">Hardware Interface</h3>
+                    </div>
+                    <div className="p-5 space-y-6">
+                      <div className="space-y-2.5">
+                        <Label className="text-zinc-400">Communication Port</Label>
+                        <Select
+                          value={draftSettings.serial.comPort ?? "__none__"}
+                          onValueChange={(v) => patchSettings((s) => ({ ...s, serial: { ...s.serial, comPort: v === "__none__" ? null : v } }))}
+                        >
+                          <SelectTrigger className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10">
+                            <SelectValue placeholder={loadingPorts ? "Scanning..." : "Select port..."} />
+                          </SelectTrigger>
+                          <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-200">
+                            <SelectItem value="__none__">No Port Selected</SelectItem>
+                            {serialPorts.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <Label className="text-zinc-400">Baud Rate</Label>
+                        <Input 
+                          type="number" 
+                          value={draftSettings.serial.baudRate}
+                          className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10"
+                          onChange={(e) => patchSettings((s) => ({ ...s, serial: { ...s.serial, baudRate: Number(e.currentTarget.value) || s.serial.baudRate } }))}
+                        />
+                      </div>
+
+                      <SettingToggle 
+                        label="Auto-Reconnect" 
+                        desc="Attempt to recover connection upon dropout." 
+                        checked={draftSettings.serial.reconnect}
+                        onChange={(c) => patchSettings((s) => ({ ...s, serial: { ...s.serial, reconnect: c } }))}
+                      />
+
+                      <div className="space-y-2.5">
+                        <Label className="text-zinc-400">Unmapped Exclusions (one per line)</Label>
+                        <Textarea 
+                          rows={4} 
+                          value={draftSettings.excludedFromUnmapped.join("\n")}
+                          className="bg-zinc-950/50 border-zinc-800 text-zinc-200 resize-none"
+                          onChange={(e) => patchSettings((s) => ({ ...s, excludedFromUnmapped: e.currentTarget.value.split("\n").map(l => l.trim()).filter(Boolean) }))}
+                        />
+                      </div>
+                    </div>
                   </div>
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
-        </Tabs>
-      </div>
-      {calibration ? (
+                </div>
+              </div>
+            )}
+          </div>
+        </ScrollArea>
+      </main>
+
+      {calibration && (
         <CalibrationOverlay
           state={calibration}
-          remainingSeconds={calibrationRemainingSeconds}
-          confirmLockSeconds={calibrationConfirmLockSeconds}
-          confirmDisabled={
-            calibrationActionBusy ||
-            calibrationConfirmLockMs > 0 ||
-            calibration.step === "saving"
-          }
+          remainingSeconds={Math.ceil(calibrationRemainingMs / 1000)}
+          confirmLockSeconds={Math.ceil(calibrationConfirmLockMs / 1000)}
+          confirmDisabled={calibrationActionBusy || calibrationConfirmLockMs > 0 || calibration.step === "saving"}
           onConfirm={() => void confirmCalibrationStep()}
           onClose={() => void closeCalibration()}
         />
-      ) : null}
-    </main>
+      )}
+    </div>
   );
 }
 
-function ChannelCard({
-  channel,
-  channelIndex,
-  targets,
-  hasCalibration,
-  catalog,
-  catalogLoading,
-  calibrating,
-  canCalibrate,
-  onCalibrate,
-  onTargetsChange,
-}: {
-  channel: ChannelView | undefined;
-  channelIndex: number;
-  targets: AudioTarget[];
-  hasCalibration: boolean;
-  catalog: AudioTargetCatalog;
-  catalogLoading: boolean;
-  calibrating: boolean;
-  canCalibrate: boolean;
-  onCalibrate: () => void;
-  onTargetsChange: (targets: AudioTarget[]) => void;
-}) {
+function SettingToggle({ label, desc, checked, disabled, onChange }: { label: string; desc: string; checked: boolean; disabled?: boolean; onChange: (c: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <Label className={cn("text-sm font-medium", disabled ? "text-zinc-600" : "text-zinc-200")}>{label}</Label>
+        <p className="text-xs text-zinc-500 mt-0.5">{desc}</p>
+      </div>
+      <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} className="data-[state=checked]:bg-indigo-500" />
+    </div>
+  );
+}
+
+function ChannelModule({ channel, index, targets, hasCalibration, catalog, loadingCatalog, calibrating, canCalibrate, onCalibrate, onTargetsChange }: { channel: ChannelView | undefined; index: number; targets: AudioTarget[]; hasCalibration: boolean; catalog: AudioTargetCatalog; loadingCatalog: boolean; calibrating: boolean; canCalibrate: boolean; onCalibrate: () => void; onTargetsChange: (targets: AudioTarget[]) => void }) {
   const [kind, setKind] = useState<AudioTargetKind>("process");
   const [name, setName] = useState("");
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const kindNeedsName =
-    kind === "process" || kind === "input_device" || kind === "output_device";
+  const kindNeedsName = ["process", "input_device", "output_device"].includes(kind);
   const canAdd = !kindNeedsName || name.trim().length > 0;
-
-  const processOptions = catalog.runningProcesses;
-  const inputDeviceOptions = catalog.inputDevices.map((device) => device.name);
-  const outputDeviceOptions = catalog.outputDevices.map((device) => device.name);
 
   function addTarget() {
     if (!canAdd) return;
-    const normalizedName = kindNeedsName ? name.trim() : kind;
-    onTargetsChange([...targets, { kind, name: normalizedName }]);
+    onTargetsChange([...targets, { kind, name: kindNeedsName ? name.trim() : kind }]);
     setName("");
   }
 
-  function removeTarget(index: number) {
-    onTargetsChange(targets.filter((_, targetIndex) => targetIndex !== index));
-  }
-
-  function handleExePicked(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
-    if (!file) return;
-    setKind("process");
-    setName(file.name.toLowerCase());
-  }
-
   return (
-    <Card>
-      <CardHeader className="border-b">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <CardTitle>Channel {channelIndex + 1}</CardTitle>
-            <CardDescription>Process and device routing.</CardDescription>
+    <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
+      <div className="p-5 border-b border-zinc-800/60 flex items-start justify-between bg-zinc-900/50">
+        <div>
+          <h3 className="font-medium text-zinc-100 flex items-center gap-2">
+            Channel {index + 1}
+            {!hasCalibration && <span className="w-2 h-2 rounded-full bg-amber-500" title="Needs Calibration" />}
+          </h3>
+          <p className="text-xs text-zinc-500 mt-1">Output Routing</p>
+        </div>
+        <Button 
+          variant="outline" 
+          size="sm" 
+          className="h-8 text-xs bg-zinc-950/50 border-zinc-800 hover:bg-zinc-800 text-zinc-300"
+          onClick={onCalibrate}
+          disabled={!canCalibrate || calibrating}
+        >
+          {calibrating ? <LoaderCircle className="w-3 h-3 mr-1.5 animate-spin" /> : <Gauge className="w-3 h-3 mr-1.5" />}
+          Calibrate
+        </Button>
+      </div>
+
+      <div className="p-5 flex-1 flex flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <div className="flex justify-between items-center text-xs">
+            <span className="text-zinc-400 font-medium tracking-wide uppercase">Output Level</span>
+            <span className="text-indigo-400 font-mono">{Math.round((channel?.level ?? 0) * 100)}%</span>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge variant={hasCalibration ? "default" : "outline"}>
-              {hasCalibration ? "Calibrated" : "Not calibrated"}
-            </Badge>
-            <Badge variant={channel?.inlineMuted ? "destructive" : "secondary"}>
-              {channel?.inlineMuted ? "Inline mute" : "Live"}
-            </Badge>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onCalibrate}
-              disabled={!canCalibrate || calibrating}
-            >
-              {calibrating ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}
-              Calibrate
-            </Button>
+          <div className="h-2 rounded-full bg-zinc-950 overflow-hidden relative">
+            <div 
+              className="absolute top-0 left-0 h-full bg-indigo-500 transition-all duration-75 ease-out" 
+              style={{ width: `${(channel?.smoothedLevel ?? 0) * 100}%` }}
+            />
+            {channel?.inlineMuted && (
+              <div className="absolute inset-0 bg-rose-500/50 mix-blend-overlay" />
+            )}
           </div>
         </div>
-      </CardHeader>
-      <CardContent className="space-y-5 pt-6">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <Label>Preview volume</Label>
-            <span className="text-sm text-muted-foreground">
-              {Math.round((channel?.level ?? 0) * 100)}%
-            </span>
-          </div>
-          <Progress value={(channel?.smoothedLevel ?? 0) * 100} />
-        </div>
 
-        <Separator />
-
-        <div className="space-y-3">
-          <Label>Targets</Label>
-          {targets.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No targets mapped.</p>
-          ) : (
-            <div className="space-y-2">
-              {targets.map((target, index) => (
-                <div
-                  key={`${target.kind}-${target.name}-${index}`}
-                  className="flex items-center justify-between rounded-md border px-3 py-2"
-                >
-                  <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                    <TargetIcon target={target} catalog={catalog} />
-                    <span className="truncate">{audioTargetLabel(target)}</span>
-                  </span>
-                  <Button variant="ghost" size="icon" onClick={() => removeTarget(index)}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+        <div className="space-y-3 flex-1">
+          <h4 className="text-xs font-medium tracking-wide uppercase text-zinc-500">Assigned Targets</h4>
+          <div className="space-y-2">
+            {targets.length === 0 ? (
+              <div className="px-4 py-6 border border-dashed border-zinc-800 rounded-xl flex items-center justify-center">
+                <p className="text-xs text-zinc-500">Unassigned</p>
+              </div>
+            ) : (
+              targets.map((t: AudioTarget, i: number) => (
+                <div key={i} className="flex items-center justify-between p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/30 group">
+                  <div className="flex items-center gap-3 overflow-hidden">
+                    <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+                      <TargetIcon target={t} catalog={catalog} />
+                    </div>
+                    <span className="text-sm text-zinc-300 truncate font-medium">{audioTargetLabel(t)}</span>
+                  </div>
+                  <button onClick={() => onTargetsChange(targets.filter((_: any, idx: number) => idx !== i))} className="p-1.5 text-zinc-600 hover:text-rose-400 transition-colors opacity-0 group-hover:opacity-100">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
-
-          <div className="rounded-md border bg-card p-3">
-            <div className="grid gap-2 md:grid-cols-3">
-              <div className="space-y-1">
-                <Label>Type</Label>
-                <Select value={kind} onValueChange={(value) => setKind(value as AudioTargetKind)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {TARGET_KIND_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1 md:col-span-2">
-                <Label>Name</Label>
-                {kind === "process" ? (
-                  <Select
-                    value={name || "__none__"}
-                    onValueChange={(value) => setName(value === "__none__" ? "" : value)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue
-                        placeholder={catalogLoading ? "Refreshing process list..." : "Select running process"}
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">Select running process</SelectItem>
-                      {processOptions.map((processItem) => (
-                        <SelectItem key={`${processItem.processName}-${processItem.windowTitle}`} value={processItem.processName}>
-                          <div className="flex items-center gap-2">
-                            {processItem.iconDataUrl ? (
-                              <img
-                                src={processItem.iconDataUrl}
-                                alt=""
-                                className="process-icon-soft h-5 w-5 rounded-sm"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-muted text-[10px] font-semibold">
-                                {processItem.iconLetter}
-                              </span>
-                            )}
-                            <span>{processItem.windowTitle}</span>
-                          </div>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : kind === "input_device" ? (
-                  <Select
-                    value={name || "__none__"}
-                    onValueChange={(value) => setName(value === "__none__" ? "" : value)}
-                  >
-                    <SelectTrigger><SelectValue placeholder="Select input device" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">Select input device</SelectItem>
-                      {inputDeviceOptions.map((deviceName) => (
-                        <SelectItem key={deviceName} value={deviceName}>
-                          {deviceName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : kind === "output_device" ? (
-                  <Select
-                    value={name || "__none__"}
-                    onValueChange={(value) => setName(value === "__none__" ? "" : value)}
-                  >
-                    <SelectTrigger><SelectValue placeholder="Select output device" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">Select output device</SelectItem>
-                      {outputDeviceOptions.map((deviceName) => (
-                        <SelectItem key={deviceName} value={deviceName}>
-                          {deviceName}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input value={kind} disabled />
-                )}
-              </div>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".exe"
-                  className="hidden"
-                  onChange={handleExePicked}
-                />
-                <Button
-                  variant="outline"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={kind !== "process"}
-                >
-                  <Upload className="mr-2 h-4 w-4" />
-                  Choose .exe file
-                </Button>
-              </div>
-              <Button onClick={addTarget} disabled={!canAdd}>
-                Add target
-              </Button>
-            </div>
+              ))
+            )}
           </div>
         </div>
-      </CardContent>
-    </Card>
-  );
-}
+      </div>
 
-function CalibrationOverlay({
-  state,
-  remainingSeconds,
-  confirmLockSeconds,
-  confirmDisabled,
-  onConfirm,
-  onClose,
-}: {
-  state: CalibrationState;
-  remainingSeconds: number;
-  confirmLockSeconds: number;
-  confirmDisabled: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  const isAllCalibration = state.mode === "all";
-  const confirmVisible = state.step === "await_min" || state.step === "await_max";
-  const isCapturing = state.step === "capture_min" || state.step === "capture_max";
-  const title = isAllCalibration
-    ? "All mixers calibration"
-    : `Mixer ${state.channelIndex !== null ? state.channelIndex + 1 : "?"} calibration`;
-  const waitingText =
-    state.step === "await_min"
-      ? isAllCalibration
-        ? "Set every dial to minimum, then confirm to start a 5-second stability capture."
-        : "Set this dial to minimum, then confirm to start a 5-second stability capture."
-      : state.step === "capture_min"
-        ? isAllCalibration
-          ? "Keep every dial at minimum and do not move it."
-          : "Keep the dial at minimum and do not move it."
-        : state.step === "await_max"
-          ? isAllCalibration
-            ? "Set every dial to maximum, then confirm to start a 5-second stability capture."
-            : "Set this dial to maximum, then confirm to start a 5-second stability capture."
-          : state.step === "capture_max"
-            ? isAllCalibration
-              ? "Keep every dial at maximum and do not move it."
-              : "Keep the dial at maximum and do not move it."
-            : state.step === "saving"
-              ? isAllCalibration
-                ? "Building adaptive profiles from captured samples."
-                : "Building adaptive profile from captured samples."
-              : isAllCalibration
-                ? "Calibration profiles were saved for every mixer."
-                : "Calibration profile was saved for this mixer.";
-  const stepLabel =
-    state.step === "await_min"
-      ? isAllCalibration
-        ? "Step 1 of 2: Set all minimums and confirm"
-        : "Step 1 of 2: Set minimum and confirm"
-      : state.step === "capture_min"
-        ? isAllCalibration
-          ? "Step 1 of 2: Capturing all minimums"
-          : "Step 1 of 2: Capturing minimum"
-        : state.step === "await_max"
-          ? isAllCalibration
-            ? "Step 2 of 2: Set all maximums and confirm"
-            : "Step 2 of 2: Set maximum and confirm"
-          : state.step === "capture_max"
-            ? isAllCalibration
-              ? "Step 2 of 2: Capturing all maximums"
-              : "Step 2 of 2: Capturing maximum"
-            : state.step === "saving"
-              ? isAllCalibration
-                ? "Processing profiles"
-                : "Processing profile"
-              : "Calibration complete";
-  const batchSummary =
-    state.batchResult && state.batchResult.results.length > 0
-      ? state.batchResult.results.reduce(
-          (acc, entry) => {
-            acc.count += 1;
-            acc.effectiveRange += entry.result.quality.effectiveRange;
-            acc.minJitter += entry.result.quality.minJitter;
-            acc.maxJitter += entry.result.quality.maxJitter;
-            return acc;
-          },
-          { count: 0, effectiveRange: 0, minJitter: 0, maxJitter: 0 },
-        )
-      : null;
-  const batchAverage =
-    batchSummary && batchSummary.count > 0
-      ? {
-          effectiveRange: batchSummary.effectiveRange / batchSummary.count,
-          minJitter: batchSummary.minJitter / batchSummary.count,
-          maxJitter: batchSummary.maxJitter / batchSummary.count,
-        }
-      : null;
-
-  return (
-    <div className="calibration-cinematic fixed inset-0 z-50">
-      <div className="calibration-grain absolute inset-0" />
-      <div className="relative z-10 flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-4xl rounded-3xl border border-white/20 bg-black/35 p-6 shadow-2xl backdrop-blur-xl md:p-10">
-          <p className="text-sm uppercase tracking-[0.32em] text-white/70">{stepLabel}</p>
-          <h2 className="mt-3 text-3xl font-semibold leading-tight text-white md:text-5xl">
-            {title}
-          </h2>
-          <p className="mt-4 max-w-2xl text-base text-white/80 md:text-lg">{waitingText}</p>
-
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            <div className="rounded-2xl border border-white/20 bg-white/5 p-4">
-              <p className="text-xs uppercase tracking-[0.24em] text-white/60">Timer</p>
-              <p className="mt-2 text-4xl font-semibold text-white">
-                {isCapturing ? `${remainingSeconds}s` : "--"}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-white/20 bg-white/5 p-4 md:col-span-2">
-              <p className="text-xs uppercase tracking-[0.24em] text-white/60">What is measured</p>
-              <p className="mt-2 text-white/85">
-                {isAllCalibration
-                  ? "Real dial ranges and micro-jitter are learned for every mixer at once, then mapped to stable 0-100% output with edge snap and noise gating."
-                  : "Real dial range and micro-jitter are learned for this mixer, then mapped to stable 0-100% output with edge snap and noise gating."}
-              </p>
-            </div>
-          </div>
-
-          {state.error ? (
-            <p className="mt-6 rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-sm text-red-100">
-              {state.error}
-            </p>
-          ) : null}
-
-          {state.step === "done" && (state.result || state.batchResult) ? (
-            <div className="mt-6 rounded-2xl border border-emerald-300/30 bg-emerald-500/10 p-4 text-sm text-emerald-100">
-              {state.result ? (
-                <p>
-                  Effective range: {(state.result.quality.effectiveRange * 100).toFixed(1)}%, min
-                  jitter: {(state.result.quality.minJitter * 100).toFixed(2)}%, max jitter:{" "}
-                  {(state.result.quality.maxJitter * 100).toFixed(2)}%.
-                </p>
-              ) : null}
-              {state.batchResult ? (
-                <p>
-                  Saved {batchSummary?.count ?? 0} calibration profiles.
-                  {batchAverage ? (
-                    <>
-                      {" "}
-                      Average effective range: {(batchAverage.effectiveRange * 100).toFixed(1)}%,
-                      min jitter: {(batchAverage.minJitter * 100).toFixed(2)}%, max jitter:{" "}
-                      {(batchAverage.maxJitter * 100).toFixed(2)}%.
-                    </>
-                  ) : null}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          <div className="mt-8 flex items-center justify-end">
-            {confirmVisible ? (
-              <Button className="mr-2" onClick={onConfirm} disabled={confirmDisabled}>
-                {confirmLockSeconds > 0 ? `Read first (${confirmLockSeconds}s)` : "Confirm position"}
-              </Button>
-            ) : null}
-            <Button
-              variant={state.step === "done" ? "default" : "outline"}
-              onClick={onClose}
-              disabled={state.step === "saving" || isCapturing}
-            >
-              {state.step === "done" ? "Finish" : "Cancel"}
+      <div className="p-4 bg-zinc-950/50 border-t border-zinc-800/60">
+        <div className="flex gap-2">
+          <Select value={kind} onValueChange={(v) => setKind(v as AudioTargetKind)}>
+            <SelectTrigger className="w-1/3 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
+              {TARGET_KIND_OPTIONS.map(o => <SelectItem key={o.value} value={o.value} className="text-xs">{o.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          
+          <div className="flex-1 flex gap-2">
+            {kind === "process" ? (
+              <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
+                <SelectTrigger className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
+                  <SelectValue placeholder={loadingCatalog ? "Loading..." : "Process..."} />
+                </SelectTrigger>
+                <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
+                  <SelectItem value="__none__">Select process</SelectItem>
+                  {catalog.runningProcesses.map((p: any) => (
+                    <SelectItem key={`${p.processName}-${p.windowTitle}`} value={p.processName} className="text-xs">{p.windowTitle}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : kind === "input_device" || kind === "output_device" ? (
+              <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
+                <SelectTrigger className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
+                  <SelectValue placeholder="Device..." />
+                </SelectTrigger>
+                <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
+                  <SelectItem value="__none__">Select device</SelectItem>
+                  {(kind === "input_device" ? catalog.inputDevices : catalog.outputDevices).map((d: any) => (
+                    <SelectItem key={d.name} value={d.name} className="text-xs">{d.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-500 text-xs h-9" value={kind} disabled />
+            )}
+            
+            {kind === "process" && (
+              <>
+                <input ref={fileInputRef} type="file" accept=".exe" className="hidden" onChange={(e) => {
+                  const f = e.currentTarget.files?.[0];
+                  if (f) { setKind("process"); setName(f.name.toLowerCase()); }
+                }} />
+                <Button variant="outline" size="icon" className="h-9 w-9 bg-zinc-900 border-zinc-800 shrink-0" onClick={() => fileInputRef.current?.click()} title="Browse .exe">
+                  <Upload className="w-4 h-4 text-zinc-400" />
+                </Button>
+              </>
+            )}
+            <Button size="icon" className="h-9 w-9 bg-indigo-500 hover:bg-indigo-400 text-white shrink-0" onClick={addTarget} disabled={!canAdd}>
+              +
             </Button>
           </div>
         </div>
@@ -1132,73 +699,68 @@ function CalibrationOverlay({
   );
 }
 
-function TargetIcon({
-  target,
-  catalog,
-}: {
-  target: AudioTarget;
-  catalog: AudioTargetCatalog;
-}) {
+function TargetIcon({ target, catalog }: { target: AudioTarget; catalog: AudioTargetCatalog }) {
   if (target.kind === "process") {
-    const processItem = catalog.runningProcesses.find(
-      (item) => item.processName.toLowerCase() === target.name.toLowerCase(),
-    );
-    if (processItem?.iconDataUrl) {
-      return (
-        <img
-          src={processItem.iconDataUrl}
-          alt=""
-          className="process-icon-soft h-5 w-5 shrink-0 rounded-sm"
-          aria-hidden="true"
-        />
-      );
-    }
-
-    return <AppWindow className={TARGET_ICON_CLASS} aria-hidden="true" />;
+    const p = catalog.runningProcesses.find(i => i.processName.toLowerCase() === target.name.toLowerCase());
+    if (p?.iconDataUrl) return <img src={p.iconDataUrl} alt="" className="w-4 h-4 rounded-[3px]" />;
+    return <AppWindow className={TARGET_ICON_CLASS} />;
   }
-
-  if (target.kind === "master") return <Volume2 className={TARGET_ICON_CLASS} aria-hidden="true" />;
-  if (target.kind === "system") return <Monitor className={TARGET_ICON_CLASS} aria-hidden="true" />;
-  if (target.kind === "input_device" || target.kind === "microphone") {
-    return <Mic className={TARGET_ICON_CLASS} aria-hidden="true" />;
-  }
-  if (target.kind === "output_device") return <Speaker className={TARGET_ICON_CLASS} aria-hidden="true" />;
-  if (target.kind === "unmapped") return <ListMusic className={TARGET_ICON_CLASS} aria-hidden="true" />;
-
-  return <AppWindow className={TARGET_ICON_CLASS} aria-hidden="true" />;
+  if (target.kind === "master") return <Volume2 className={TARGET_ICON_CLASS} />;
+  if (target.kind === "system") return <Monitor className={TARGET_ICON_CLASS} />;
+  if (["input_device", "microphone"].includes(target.kind)) return <Mic className={TARGET_ICON_CLASS} />;
+  if (target.kind === "output_device") return <Speaker className={TARGET_ICON_CLASS} />;
+  if (target.kind === "unmapped") return <ListMusic className={TARGET_ICON_CLASS} />;
+  return <AppWindow className={TARGET_ICON_CLASS} />;
 }
 
-function StatusItem({ label, value }: { label: string; value: string }) {
+function CalibrationOverlay({ state, remainingSeconds, confirmLockSeconds, confirmDisabled, onConfirm, onClose }: any) {
+  const isAll = state.mode === "all";
+  const capturing = ["capture_min", "capture_max"].includes(state.step);
+  
   return (
-    <div className="rounded-lg border bg-card p-4">
-      <p className="mb-2 text-sm text-muted-foreground">{label}</p>
-      <Badge variant="outline">{value}</Badge>
-    </div>
-  );
-}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-zinc-950/80 backdrop-blur-sm animate-in fade-in duration-300">
+      <div className="w-full max-w-2xl bg-zinc-900 border border-zinc-800 shadow-2xl rounded-2xl overflow-hidden flex flex-col">
+        <div className="p-8 border-b border-zinc-800/60 bg-gradient-to-br from-zinc-900 to-zinc-950">
+          <div className="flex items-center gap-4 mb-4">
+            <div className="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
+              <Gauge className="w-6 h-6 text-indigo-400" />
+            </div>
+            <div>
+              <h2 className="text-xl font-semibold text-white">Hardware Calibration</h2>
+              <p className="text-sm text-zinc-400 mt-0.5">{isAll ? "All Channels" : `Channel ${state.channelIndex + 1}`}</p>
+            </div>
+          </div>
+          
+          <div className="mt-6 p-4 rounded-xl bg-zinc-950/50 border border-zinc-800/60 flex items-center justify-between">
+            <span className="text-zinc-300 font-medium text-sm">
+              {state.step === "await_min" ? "Move slider(s) to bottom, then confirm." :
+               state.step === "capture_min" ? "Hold slider(s) at bottom..." :
+               state.step === "await_max" ? "Move slider(s) to top, then confirm." :
+               state.step === "capture_max" ? "Hold slider(s) at top..." :
+               state.step === "saving" ? "Finalizing profile..." : "Calibration complete."}
+            </span>
+            {capturing && <span className="text-xl font-mono text-indigo-400">{remainingSeconds}s</span>}
+          </div>
+        </div>
 
-function ToggleCard({
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border bg-card p-4">
-      <div className="space-y-1">
-        <Label>{label}</Label>
-        <p className="text-sm text-muted-foreground">{description}</p>
+        {(state.error || state.step === "done") && (
+          <div className="p-6 border-b border-zinc-800/60 bg-zinc-900">
+            {state.error && <p className="text-sm text-rose-400">{state.error}</p>}
+            {state.step === "done" && <p className="text-sm text-emerald-400">Profile saved successfully. Hardware mapping is now active.</p>}
+          </div>
+        )}
+
+        <div className="p-6 bg-zinc-950 flex justify-end gap-3">
+          <Button variant="outline" onClick={onClose} disabled={state.step === "saving" || capturing} className="border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white">
+            {state.step === "done" ? "Close" : "Cancel"}
+          </Button>
+          {["await_min", "await_max"].includes(state.step) && (
+            <Button onClick={onConfirm} disabled={confirmDisabled} className="bg-indigo-500 hover:bg-indigo-400 text-white min-w-[140px]">
+              {confirmLockSeconds > 0 ? `Wait ${confirmLockSeconds}s` : "Confirm Position"}
+            </Button>
+          )}
+        </div>
       </div>
-      <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </div>
   );
 }
-
-export default App;
