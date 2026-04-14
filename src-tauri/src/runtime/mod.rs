@@ -225,7 +225,6 @@ pub struct RuntimeState<R: Runtime> {
     audio_catalog_cache: Mutex<AudioCatalogCache>,
     serial_connected: RwLock<bool>,
     serial_error: RwLock<Option<String>>,
-    last_frame_status_emit: Mutex<Option<Instant>>,
     mixer_calibration_session: StdMutex<Option<MixerCalibrationSession>>,
 }
 
@@ -257,7 +256,6 @@ impl<R: Runtime> RuntimeState<R> {
             audio_catalog_cache: Mutex::new(AudioCatalogCache::default()),
             serial_connected: RwLock::new(false),
             serial_error: RwLock::new(None),
-            last_frame_status_emit: Mutex::new(None),
             mixer_calibration_session: StdMutex::new(None),
         })
     }
@@ -641,11 +639,12 @@ impl<R: Runtime> RuntimeState<R> {
                 .take()
                 .ok_or_else(|| "no calibration session in progress".to_string())?;
             match session.target {
-                MixerCalibrationTarget::Single(channel_index) => {
-                    (channel_index, session.samples)
-                }
+                MixerCalibrationTarget::Single(channel_index) => (channel_index, session.samples),
                 MixerCalibrationTarget::All => {
-                    return Err("all-channel calibration is in progress; use the batch completion command".to_string());
+                    return Err(
+                        "all-channel calibration is in progress; use the batch completion command"
+                            .to_string(),
+                    );
                 }
             }
         };
@@ -654,9 +653,11 @@ impl<R: Runtime> RuntimeState<R> {
             .get(&channel_index)
             .ok_or_else(|| "missing calibration samples for channel".to_string())?;
 
-        let result = calibrate_mixer(&sample_set.min_samples, &sample_set.max_samples).ok_or_else(|| {
-            "not enough stable data captured; keep dial still for both 5-second steps".to_string()
-        })?;
+        let result =
+            calibrate_mixer(&sample_set.min_samples, &sample_set.max_samples).ok_or_else(|| {
+                "not enough stable data captured; keep dial still for both 5-second steps"
+                    .to_string()
+            })?;
 
         let mut settings = self.settings.read().await.clone();
         if settings.serial.mixer_calibration.len() <= channel_index {
@@ -671,7 +672,9 @@ impl<R: Runtime> RuntimeState<R> {
         Ok(result)
     }
 
-    pub async fn complete_all_mixer_calibration(&self) -> Result<MixerCalibrationBatchResult, String> {
+    pub async fn complete_all_mixer_calibration(
+        &self,
+    ) -> Result<MixerCalibrationBatchResult, String> {
         let sample_sets = {
             let mut guard = self
                 .mixer_calibration_session
@@ -824,9 +827,7 @@ impl<R: Runtime> RuntimeState<R> {
             }
             HardwareEvent::Frame(frame) => {
                 let _ = self.apply_frame(frame).await;
-                if !self.should_emit_frame_status().await {
-                    return;
-                }
+                return;
             }
             HardwareEvent::ProtocolError(reason) => {
                 *self.serial_error.write().await = Some(reason);
@@ -834,20 +835,6 @@ impl<R: Runtime> RuntimeState<R> {
         }
 
         self.emit_runtime_update().await;
-    }
-
-    async fn should_emit_frame_status(&self) -> bool {
-        let now = Instant::now();
-        let mut last_emit = self.last_frame_status_emit.lock().await;
-        if last_emit
-            .map(|last| now.duration_since(last) < Duration::from_millis(33))
-            .unwrap_or(false)
-        {
-            return false;
-        }
-
-        *last_emit = Some(now);
-        true
     }
 
     async fn apply_frame(&self, frame: crate::domain::protocol::ParsedFrame) -> Result<(), String> {
@@ -910,12 +897,8 @@ impl<R: Runtime> RuntimeState<R> {
             }
         }
 
-        self.apply_pending_target_states_if_changed(
-            pending_target_states,
-            &mapped,
-            &excluded,
-        )
-        .await?;
+        self.apply_pending_target_states_if_changed(pending_target_states, &mapped, &excluded)
+            .await?;
 
         Ok(())
     }
@@ -1180,7 +1163,10 @@ fn merge_target_state(
 }
 
 fn normalize_process_name_for_watch(name: &str) -> String {
-    name.trim().to_ascii_lowercase().trim_end_matches(".exe").to_string()
+    name.trim()
+        .to_ascii_lowercase()
+        .trim_end_matches(".exe")
+        .to_string()
 }
 
 fn icon_letter_for_process(process_name: &str) -> String {
@@ -1493,8 +1479,11 @@ fn process_icon_data_url(process_path: &str) -> Option<String> {
         return None;
     }
 
-    let image =
-        ImageBuffer::<Rgba<u8>, _>::from_raw(ICON_CAPTURE_SIZE as u32, ICON_CAPTURE_SIZE as u32, bgra)?;
+    let image = ImageBuffer::<Rgba<u8>, _>::from_raw(
+        ICON_CAPTURE_SIZE as u32,
+        ICON_CAPTURE_SIZE as u32,
+        bgra,
+    )?;
     let smoothed = image::imageops::resize(
         &image,
         ICON_OUTPUT_SIZE,
