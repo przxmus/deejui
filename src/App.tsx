@@ -586,8 +586,8 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
         <div className="flex items-start justify-between gap-4">
           <Input
             value={channelName}
-            placeholder="Nazwa kanału"
-            aria-label={`Nazwa kanału ${index + 1}`}
+            placeholder="Channel name"
+            aria-label={`Channel name ${index + 1}`}
             spellCheck={false}
             onChange={(e) => onChannelNameChange(e.currentTarget.value)}
             className={cn(
