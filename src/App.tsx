@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   Mic,
   Monitor,
+  MoreHorizontal,
   SlidersHorizontal,
   Speaker,
   Trash2,
@@ -568,11 +569,22 @@ function SettingToggle({ label, desc, checked, disabled, onChange }: { label: st
 function ChannelModule({ channel, index, targets, channelName, hasCalibration, catalog, loadingCatalog, onTargetsChange, onChannelNameChange }: { channel: ChannelView | undefined; index: number; targets: AudioTarget[]; channelName: string; hasCalibration: boolean; catalog: AudioTargetCatalog; loadingCatalog: boolean; onTargetsChange: (targets: AudioTarget[]) => void; onChannelNameChange: (name: string) => void }) {
   const [kind, setKind] = useState<AudioTargetKind>("process");
   const [name, setName] = useState("");
+  const [showAllTargets, setShowAllTargets] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const kindNeedsName = ["process", "input_device", "output_device"].includes(kind);
   const canAdd = !kindNeedsName || name.trim().length > 0;
   const fallbackChannelName = `Channel ${index + 1}`;
+  const selectedProcess = useMemo(
+    () => catalog.runningProcesses.find((p) => p.processName.toLowerCase() === name.toLowerCase()),
+    [catalog.runningProcesses, name]
+  );
+  const indexedTargets = useMemo(
+    () => targets.map((target, originalIndex) => ({ target, originalIndex })).reverse(),
+    [targets]
+  );
+  const collapsibleTargets = indexedTargets.length > 5;
+  const visibleTargets = showAllTargets ? indexedTargets : indexedTargets.slice(0, 5);
 
   function addTarget() {
     if (!canAdd) return;
@@ -625,19 +637,30 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
                 <p className="text-xs text-zinc-500">Unassigned</p>
               </div>
             ) : (
-              targets.map((t: AudioTarget, i: number) => (
-                <div key={i} className="flex items-center justify-between p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/30 group">
+              visibleTargets.map(({ target: t, originalIndex }) => (
+                <div key={`${t.kind}-${t.name}-${originalIndex}`} className="flex items-center justify-between p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/30 group">
                   <div className="flex items-center gap-3 overflow-hidden">
                     <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
                       <TargetIcon target={t} catalog={catalog} />
                     </div>
                     <span className="text-sm text-zinc-300 truncate font-medium">{audioTargetLabel(t)}</span>
                   </div>
-                  <button onClick={() => onTargetsChange(targets.filter((_: any, idx: number) => idx !== i))} className="p-1.5 text-zinc-600 hover:text-rose-400 transition-colors opacity-0 group-hover:opacity-100">
+                  <button onClick={() => onTargetsChange(targets.filter((_: any, idx: number) => idx !== originalIndex))} className="p-1.5 text-zinc-600 hover:text-rose-400 transition-colors opacity-0 group-hover:opacity-100">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               ))
+            )}
+            {collapsibleTargets && (
+              <button
+                type="button"
+                onClick={() => setShowAllTargets((current) => !current)}
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/20 py-1.5 text-zinc-500 hover:text-zinc-200 transition-colors flex items-center justify-center"
+                title={showAllTargets ? "Show less" : "Show all"}
+                aria-label={showAllTargets ? "Show less assigned targets" : "Show all assigned targets"}
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
             )}
           </div>
         </div>
@@ -658,12 +681,24 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
             {kind === "process" ? (
               <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
                 <SelectTrigger className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
-                  <SelectValue placeholder={loadingCatalog ? "Loading..." : "Process..."} />
+                  {name && selectedProcess ? (
+                    <div className="flex items-center gap-2 overflow-hidden">
+                      <ProcessCatalogIcon iconDataUrl={selectedProcess.iconDataUrl} />
+                      <span className="truncate">{selectedProcess.windowTitle}</span>
+                    </div>
+                  ) : (
+                    <SelectValue placeholder={loadingCatalog ? "Loading..." : "Process..."} />
+                  )}
                 </SelectTrigger>
                 <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
                   <SelectItem value="__none__">Select process</SelectItem>
                   {catalog.runningProcesses.map((p: any) => (
-                    <SelectItem key={`${p.processName}-${p.windowTitle}`} value={p.processName} className="text-xs">{p.windowTitle}</SelectItem>
+                    <SelectItem key={`${p.processName}-${p.windowTitle}`} value={p.processName} className="text-xs">
+                      <div className="flex items-center gap-2">
+                        <ProcessCatalogIcon iconDataUrl={p.iconDataUrl} />
+                        <span className="truncate">{p.windowTitle}</span>
+                      </div>
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -707,14 +742,18 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
 function TargetIcon({ target, catalog }: { target: AudioTarget; catalog: AudioTargetCatalog }) {
   if (target.kind === "process") {
     const p = catalog.runningProcesses.find(i => i.processName.toLowerCase() === target.name.toLowerCase());
-    if (p?.iconDataUrl) return <img src={p.iconDataUrl} alt="" className="w-4 h-4 rounded-[3px]" />;
-    return <AppWindow className={TARGET_ICON_CLASS} />;
+    return <ProcessCatalogIcon iconDataUrl={p?.iconDataUrl ?? null} />;
   }
   if (target.kind === "master") return <Volume2 className={TARGET_ICON_CLASS} />;
   if (target.kind === "system") return <Monitor className={TARGET_ICON_CLASS} />;
   if (["input_device", "microphone"].includes(target.kind)) return <Mic className={TARGET_ICON_CLASS} />;
   if (target.kind === "output_device") return <Speaker className={TARGET_ICON_CLASS} />;
   if (target.kind === "unmapped") return <ListMusic className={TARGET_ICON_CLASS} />;
+  return <AppWindow className={TARGET_ICON_CLASS} />;
+}
+
+function ProcessCatalogIcon({ iconDataUrl }: { iconDataUrl: string | null }) {
+  if (iconDataUrl) return <img src={iconDataUrl} alt="" className="w-4 h-4 rounded-[3px] shrink-0" />;
   return <AppWindow className={TARGET_ICON_CLASS} />;
 }
 
