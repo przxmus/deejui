@@ -260,7 +260,7 @@ fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
 
     let window_result = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("DeeJ UI")
+        .title("Deej UI")
         .inner_size(1440.0, 810.0)
         .min_inner_size(1152.0, 648.0)
         .visible(false)
