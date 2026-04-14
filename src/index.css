@@ -44,6 +44,30 @@
     @apply min-h-screen;
   }
 
+  body,
+  #root,
+  button,
+  a,
+  img,
+  svg {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  input,
+  textarea,
+  select,
+  [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  img,
+  svg {
+    pointer-events: none;
+  }
+
   .calibration-cinematic {
     background:
       radial-gradient(1200px 800px at 10% 10%, rgba(34, 211, 238, 0.22), transparent 62%),

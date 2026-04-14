@@ -591,7 +591,7 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
             spellCheck={false}
             onChange={(e) => onChannelNameChange(e.currentTarget.value)}
             className={cn(
-              "h-auto min-h-0 border-0 bg-transparent p-0 text-base font-semibold text-zinc-100 shadow-none",
+              "h-7 min-h-0 rounded-none border-0 bg-transparent p-0 text-base font-semibold text-zinc-100 shadow-none",
               "placeholder:text-zinc-500 focus-visible:ring-0 focus-visible:ring-offset-0"
             )}
           />
