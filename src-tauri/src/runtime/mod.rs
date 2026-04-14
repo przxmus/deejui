@@ -1380,6 +1380,7 @@ fn should_exclude_process_target(process_name: &str) -> bool {
 fn process_icon_data_url(process_path: &str) -> Option<String> {
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
+    use image::imageops::FilterType;
     use image::{ImageBuffer, ImageEncoder, Rgba};
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -1393,7 +1394,8 @@ fn process_icon_data_url(process_path: &str) -> Option<String> {
     use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON};
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL};
 
-    const ICON_SIZE: i32 = 20;
+    const ICON_CAPTURE_SIZE: i32 = 40;
+    const ICON_OUTPUT_SIZE: u32 = 20;
 
     let wide_path = OsStr::new(process_path)
         .encode_wide()
@@ -1416,8 +1418,8 @@ fn process_icon_data_url(process_path: &str) -> Option<String> {
     let bitmap_info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: ICON_SIZE,
-            biHeight: -ICON_SIZE,
+            biWidth: ICON_CAPTURE_SIZE,
+            biHeight: -ICON_CAPTURE_SIZE,
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB.0,
@@ -1459,8 +1461,8 @@ fn process_icon_data_url(process_path: &str) -> Option<String> {
             0,
             0,
             file_info.hIcon,
-            ICON_SIZE,
-            ICON_SIZE,
+            ICON_CAPTURE_SIZE,
+            ICON_CAPTURE_SIZE,
             0,
             None,
             DI_NORMAL,
@@ -1468,7 +1470,7 @@ fn process_icon_data_url(process_path: &str) -> Option<String> {
         .is_ok()
     };
 
-    let pixel_count = (ICON_SIZE * ICON_SIZE) as usize;
+    let pixel_count = (ICON_CAPTURE_SIZE * ICON_CAPTURE_SIZE) as usize;
     let bgra = if drawn && !bits.is_null() {
         unsafe { std::slice::from_raw_parts(bits as *const u8, pixel_count * 4) }
             .chunks_exact(4)
@@ -1491,14 +1493,21 @@ fn process_icon_data_url(process_path: &str) -> Option<String> {
         return None;
     }
 
-    let image = ImageBuffer::<Rgba<u8>, _>::from_raw(ICON_SIZE as u32, ICON_SIZE as u32, bgra)?;
+    let image =
+        ImageBuffer::<Rgba<u8>, _>::from_raw(ICON_CAPTURE_SIZE as u32, ICON_CAPTURE_SIZE as u32, bgra)?;
+    let smoothed = image::imageops::resize(
+        &image,
+        ICON_OUTPUT_SIZE,
+        ICON_OUTPUT_SIZE,
+        FilterType::Triangle,
+    );
     let mut png = Vec::new();
     let encoder = image::codecs::png::PngEncoder::new(&mut png);
     if encoder
         .write_image(
-            image.as_raw(),
-            ICON_SIZE as u32,
-            ICON_SIZE as u32,
+            smoothed.as_raw(),
+            ICON_OUTPUT_SIZE,
+            ICON_OUTPUT_SIZE,
             image::ExtendedColorType::Rgba8,
         )
         .is_err()
