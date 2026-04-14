@@ -79,6 +79,7 @@ export interface SerialSettings {
 
 export interface AppSettings {
   sliderTargets: AudioTarget[][];
+  channelNames: string[];
   inputModes: boolean[];
   muteStates: boolean[];
   buttonMappings: ButtonMapping[];

@@ -156,6 +156,8 @@ impl Default for SerialSettings {
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub slider_targets: Vec<Vec<AudioTarget>>,
+    #[serde(default)]
+    pub channel_names: Vec<String>,
     pub input_modes: Vec<bool>,
     pub mute_states: Vec<bool>,
     pub button_mappings: Vec<ButtonMapping>,
@@ -177,6 +179,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             slider_targets: Vec::new(),
+            channel_names: Vec::new(),
             input_modes: Vec::new(),
             mute_states: Vec::new(),
             button_mappings: Vec::new(),
@@ -186,7 +189,7 @@ impl Default for AppSettings {
                 "shellexperiencehost.exe".to_string(),
             ],
             disable_smoothing: false,
-            use_exponential_volume: true,
+            use_exponential_volume: false,
             exponential_volume_factor: 2.0,
             invert_sliders: false,
             show_vu_meters: true,
@@ -265,8 +268,14 @@ mod tests {
     use super::AppSettings;
 
     #[test]
-    fn defaults_to_exponential_curve_enabled() {
+    fn defaults_to_exponential_curve_disabled() {
         let defaults = AppSettings::default();
-        assert!(defaults.use_exponential_volume);
+        assert!(!defaults.use_exponential_volume);
+    }
+
+    #[test]
+    fn defaults_channel_names_to_empty_list() {
+        let defaults = AppSettings::default();
+        assert!(defaults.channel_names.is_empty());
     }
 }

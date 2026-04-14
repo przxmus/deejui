@@ -10,12 +10,13 @@ function settingsWithSparseTargets(): AppSettings {
 
   return {
     sliderTargets,
+    channelNames: [],
     inputModes: [],
     muteStates: [],
     buttonMappings: [],
     excludedFromUnmapped: [],
     disableSmoothing: false,
-    useExponentialVolume: true,
+    useExponentialVolume: false,
     exponentialVolumeFactor: 2,
     invertSliders: false,
     showVuMeters: true,
@@ -51,5 +52,15 @@ describe("settings save normalization", () => {
       [{ kind: "process", name: "brave.exe" }],
     ]);
     expect(JSON.stringify(normalized.sliderTargets)).not.toContain("null");
+  });
+
+  it("normalizes sparse channel names into dense strings", () => {
+    const normalized = normalizeSettingsForSave({
+      ...settingsWithSparseTargets(),
+      channelNames: ["Master", , "Chat"] as AppSettings["channelNames"],
+    });
+
+    expect(normalized.channelNames).toEqual(["Master", "", "Chat"]);
+    expect(JSON.stringify(normalized.channelNames)).not.toContain("null");
   });
 });
