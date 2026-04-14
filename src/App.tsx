@@ -14,7 +14,6 @@ import {
   Volume2,
   Settings,
   Activity,
-  Zap,
   Power
 } from "lucide-react";
 
@@ -197,11 +196,14 @@ export default function App() {
   }, [calibration, calibrationTick, refreshRuntime]);
 
   const channels = runtime.status?.channels ?? [];
-  const channelCount = useMemo(() => Math.max(draftSettings?.sliderTargets.length ?? 0, channels.length, 4), [channels.length, draftSettings?.sliderTargets.length]);
+  const channelCount = useMemo(() => Math.max(draftSettings?.sliderTargets.length ?? 0, draftSettings?.channelNames.length ?? 0, channels.length, 4), [channels.length, draftSettings?.channelNames.length, draftSettings?.sliderTargets.length]);
   const visibleError = actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
   const calibrationActionBusy = busy !== null && (busy.startsWith("calibrate-") || busy.startsWith("calibrate_"));
   const calibrationRemainingMs = calibration && ["capture_min", "capture_max"].includes(calibration.step) ? Math.max(CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt), 0) : 0;
   const calibrationConfirmLockMs = calibration ? Math.max(calibration.confirmEnabledAt - calibrationTick, 0) : 0;
+  const calibrationChannelLabel = calibration && calibration.channelIndex !== null
+    ? getChannelDisplayName(draftSettings, calibration.channelIndex)
+    : null;
 
   async function runAction(name: string, work: () => Promise<void>) {
     setBusy(name);
@@ -252,12 +254,6 @@ export default function App() {
   async function disconnectSerial() {
     autoConnectHandledRef.current = true;
     await runAction("disconnect", async () => { await api.disconnectSerial(); await runtime.refresh(); });
-  }
-
-  async function beginMixerCalibration(channelIndex: number) {
-    const now = Date.now();
-    setCalibration({ mode: "single", channelIndex, channelCount: 1, step: "await_min", startedAt: now, confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS, result: null, batchResult: null, error: null });
-    setCalibrationTick(now);
   }
 
   async function beginAllMixerCalibration() {
@@ -311,7 +307,7 @@ export default function App() {
         <div className="h-16 flex items-center px-6 border-b border-zinc-800/60">
           <div className="flex items-center gap-3 text-indigo-400">
             <SlidersHorizontal className="w-5 h-5" />
-            <h1 className="font-semibold text-lg tracking-tight text-zinc-100">DeeJ Control</h1>
+            <h1 className="font-semibold text-lg tracking-tight text-zinc-100">Deej UI</h1>
           </div>
         </div>
         
@@ -324,7 +320,7 @@ export default function App() {
             )}
           >
             <Activity className="w-4 h-4" />
-            Mixer Array
+            Channels
           </button>
           <button
             onClick={() => setActiveTab("settings")}
@@ -376,159 +372,168 @@ export default function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col h-full bg-[#0a0a0c] relative">
-        <ScrollArea className="flex-1 p-8">
-          <div className="max-w-6xl mx-auto space-y-8">
-            
-            {visibleError && (
-              <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 flex items-start gap-3">
-                <CircleAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="text-sm font-semibold text-rose-300">System Alert</h4>
-                  <p className="text-sm text-rose-200/70 mt-1">{visibleError}</p>
-                </div>
-              </div>
-            )}
-
-            {activeTab === "mixer" && (
-              <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                <div className="flex items-center justify-between">
+      <main className="flex-1 flex flex-col h-full min-h-0 bg-[#0a0a0c] relative">
+        <ScrollArea className="flex-1 min-h-0 w-full">
+          <div className="p-8">
+            <div className="w-full space-y-8">
+              {visibleError && (
+                <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 flex items-start gap-3">
+                  <CircleAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
                   <div>
-                    <h2 className="text-2xl font-semibold tracking-tight text-white">Mixer Array</h2>
-                    <p className="text-sm text-zinc-400 mt-1">Configure hardware slider mappings and calibration.</p>
+                    <h4 className="text-sm font-semibold text-rose-300">System Alert</h4>
+                    <p className="text-sm text-rose-200/70 mt-1">{visibleError}</p>
                   </div>
-                  <Button
-                    onClick={() => void beginAllMixerCalibration()}
-                    disabled={!runtime.status?.serialConnected || busy !== null || calibration !== null}
-                    className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700"
-                  >
-                    <Zap className="w-4 h-4 mr-2 text-amber-400" />
-                    Calibrate Array
-                  </Button>
                 </div>
+              )}
 
-                <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-6">
-                  {Array.from({ length: channelCount }, (_, index) => (
-                    <ChannelModule
-                      key={index}
-                      channel={channels.find((e) => e.index === index)}
-                      index={index}
-                      targets={draftSettings.sliderTargets[index] ?? []}
-                      hasCalibration={Boolean(draftSettings.serial.mixerCalibration[index])}
-                      catalog={audioCatalog}
-                      loadingCatalog={loadingCatalog}
-                      calibrating={busy === `calibrate-${index}` || calibration?.mode === "all" || calibration?.channelIndex === index}
-                      canCalibrate={Boolean(runtime.status?.serialConnected)}
-                      onCalibrate={() => void beginMixerCalibration(index)}
-                      onTargetsChange={(next: AudioTarget[]) => {
-                        patchSettings((current) => {
-                          const sliderTargets = Array.from(
-                            { length: Math.max(current.sliderTargets.length, index + 1) },
-                            (_, ti) => current.sliderTargets[ti] ?? []
-                          );
-                          sliderTargets[index] = next;
-                          return { ...current, sliderTargets };
-                        });
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {activeTab === "settings" && (
-              <div className="max-w-4xl space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                <div>
-                  <h2 className="text-2xl font-semibold tracking-tight text-white">Configuration</h2>
-                  <p className="text-sm text-zinc-400 mt-1">Manage core system behavior and serial connectivity.</p>
-                </div>
-
-                <div className="grid gap-6 md:grid-cols-2">
-                  <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
-                    <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
-                      <h3 className="font-medium text-zinc-200">System Behavior</h3>
+              {activeTab === "mixer" && (
+                <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-2xl font-semibold tracking-tight text-white">Channels</h2>
+                      <p className="text-sm text-zinc-400 mt-1">Configure hardware slider mappings and calibration.</p>
                     </div>
-                    <div className="p-5 space-y-6">
-                      <SettingToggle 
-                        label="Launch on System Boot" 
-                        desc="Automatically start DeeJ UI when you log in." 
-                        checked={draftSettings.startOnBoot}
-                        onChange={(c) => patchSettings((s) => ({ ...s, startOnBoot: c, startHiddenOnBoot: c ? s.startHiddenOnBoot : false }))}
-                      />
-                      <SettingToggle 
-                        label="Launch Minimized" 
-                        desc="Start silently in the system tray." 
-                        checked={draftSettings.startHiddenOnBoot}
-                        disabled={!draftSettings.startOnBoot}
-                        onChange={(c) => patchSettings((s) => ({ ...s, startHiddenOnBoot: c }))}
-                      />
-                      <SettingToggle 
-                        label="Invert Hardware Sliders" 
-                        desc="Flip the read direction of incoming physical sliders." 
-                        checked={draftSettings.invertSliders}
-                        onChange={(c) => patchSettings((s) => ({ ...s, invertSliders: c }))}
-                      />
-                      <SettingToggle 
-                        label="Exponential Volume Curve" 
-                        desc="Provides finer precision at lower volumes." 
-                        checked={draftSettings.useExponentialVolume}
-                        onChange={(c) => patchSettings((s) => ({ ...s, useExponentialVolume: c }))}
-                      />
-                    </div>
+                    <Button
+                      onClick={() => void beginAllMixerCalibration()}
+                      disabled={!runtime.status?.serialConnected || busy !== null || calibration !== null}
+                      className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700"
+                    >
+                      <Gauge className="w-4 h-4 mr-2 text-white" />
+                      Calibrate
+                    </Button>
                   </div>
 
-                  <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
-                    <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
-                      <h3 className="font-medium text-zinc-200">Hardware Interface</h3>
-                    </div>
-                    <div className="p-5 space-y-6">
-                      <div className="space-y-2.5">
-                        <Label className="text-zinc-400">Communication Port</Label>
-                        <Select
-                          value={draftSettings.serial.comPort ?? "__none__"}
-                          onValueChange={(v) => patchSettings((s) => ({ ...s, serial: { ...s.serial, comPort: v === "__none__" ? null : v } }))}
-                        >
-                          <SelectTrigger className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10">
-                            <SelectValue placeholder={loadingPorts ? "Scanning..." : "Select port..."} />
-                          </SelectTrigger>
-                          <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-200">
-                            <SelectItem value="__none__">No Port Selected</SelectItem>
-                            {serialPorts.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
+                  <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-6">
+                    {Array.from({ length: channelCount }, (_, index) => (
+                      <ChannelModule
+                        key={index}
+                        channel={channels.find((e) => e.index === index)}
+                        index={index}
+                        targets={draftSettings.sliderTargets[index] ?? []}
+                        channelName={draftSettings.channelNames[index] ?? ""}
+                        hasCalibration={Boolean(draftSettings.serial.mixerCalibration[index])}
+                        catalog={audioCatalog}
+                        loadingCatalog={loadingCatalog}
+                        onTargetsChange={(next: AudioTarget[]) => {
+                          patchSettings((current) => {
+                            const sliderTargets = Array.from(
+                              { length: Math.max(current.sliderTargets.length, index + 1) },
+                              (_, ti) => current.sliderTargets[ti] ?? []
+                            );
+                            sliderTargets[index] = next;
+                            return { ...current, sliderTargets };
+                          });
+                        }}
+                        onChannelNameChange={(nextName: string) => {
+                          patchSettings((current) => {
+                            const channelNames = Array.from(
+                              { length: Math.max(current.channelNames.length, index + 1) },
+                              (_, ti) => current.channelNames[ti] ?? ""
+                            );
+                            channelNames[index] = nextName;
+                            return { ...current, channelNames };
+                          });
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === "settings" && (
+                <div className="w-full space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                  <div>
+                    <h2 className="text-2xl font-semibold tracking-tight text-white">Configuration</h2>
+                    <p className="text-sm text-zinc-400 mt-1">Manage core system behavior and serial connectivity.</p>
+                  </div>
+
+                  <div className="grid gap-6 md:grid-cols-2">
+                    <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
+                      <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
+                        <h3 className="font-medium text-zinc-200">System Behavior</h3>
                       </div>
-
-                      <div className="space-y-2.5">
-                        <Label className="text-zinc-400">Baud Rate</Label>
-                        <Input 
-                          type="number" 
-                          value={draftSettings.serial.baudRate}
-                          className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10"
-                          onChange={(e) => patchSettings((s) => ({ ...s, serial: { ...s.serial, baudRate: Number(e.currentTarget.value) || s.serial.baudRate } }))}
+                      <div className="p-5 space-y-6">
+                        <SettingToggle 
+                          label="Launch on System Boot" 
+                          desc="Automatically start DeeJ UI when you log in." 
+                          checked={draftSettings.startOnBoot}
+                          onChange={(c) => patchSettings((s) => ({ ...s, startOnBoot: c, startHiddenOnBoot: c ? s.startHiddenOnBoot : false }))}
                         />
-                      </div>
-
-                      <SettingToggle 
-                        label="Auto-Reconnect" 
-                        desc="Attempt to recover connection upon dropout." 
-                        checked={draftSettings.serial.reconnect}
-                        onChange={(c) => patchSettings((s) => ({ ...s, serial: { ...s.serial, reconnect: c } }))}
-                      />
-
-                      <div className="space-y-2.5">
-                        <Label className="text-zinc-400">Unmapped Exclusions (one per line)</Label>
-                        <Textarea 
-                          rows={4} 
-                          value={draftSettings.excludedFromUnmapped.join("\n")}
-                          className="bg-zinc-950/50 border-zinc-800 text-zinc-200 resize-none"
-                          onChange={(e) => patchSettings((s) => ({ ...s, excludedFromUnmapped: e.currentTarget.value.split("\n").map(l => l.trim()).filter(Boolean) }))}
+                        <SettingToggle 
+                          label="Launch Minimized" 
+                          desc="Start silently in the system tray." 
+                          checked={draftSettings.startHiddenOnBoot}
+                          disabled={!draftSettings.startOnBoot}
+                          onChange={(c) => patchSettings((s) => ({ ...s, startHiddenOnBoot: c }))}
+                        />
+                        <SettingToggle 
+                          label="Invert Hardware Sliders" 
+                          desc="Flip the read direction of incoming physical sliders." 
+                          checked={draftSettings.invertSliders}
+                          onChange={(c) => patchSettings((s) => ({ ...s, invertSliders: c }))}
+                        />
+                        <SettingToggle 
+                          label="Exponential Volume Curve" 
+                          desc="Provides finer precision at lower volumes." 
+                          checked={draftSettings.useExponentialVolume}
+                          onChange={(c) => patchSettings((s) => ({ ...s, useExponentialVolume: c }))}
                         />
                       </div>
                     </div>
+
+                    <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
+                      <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
+                        <h3 className="font-medium text-zinc-200">Hardware Interface</h3>
+                      </div>
+                      <div className="p-5 space-y-6">
+                        <div className="space-y-2.5">
+                          <Label className="text-zinc-400">Communication Port</Label>
+                          <Select
+                            value={draftSettings.serial.comPort ?? "__none__"}
+                            onValueChange={(v) => patchSettings((s) => ({ ...s, serial: { ...s.serial, comPort: v === "__none__" ? null : v } }))}
+                          >
+                            <SelectTrigger className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10">
+                              <SelectValue placeholder={loadingPorts ? "Scanning..." : "Select port..."} />
+                            </SelectTrigger>
+                            <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-200">
+                              <SelectItem value="__none__">No Port Selected</SelectItem>
+                              {serialPorts.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          <Label className="text-zinc-400">Baud Rate</Label>
+                          <Input 
+                            type="number" 
+                            value={draftSettings.serial.baudRate}
+                            className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10"
+                            onChange={(e) => patchSettings((s) => ({ ...s, serial: { ...s.serial, baudRate: Number(e.currentTarget.value) || s.serial.baudRate } }))}
+                          />
+                        </div>
+
+                        <SettingToggle 
+                          label="Auto-Reconnect" 
+                          desc="Attempt to recover connection upon dropout." 
+                          checked={draftSettings.serial.reconnect}
+                          onChange={(c) => patchSettings((s) => ({ ...s, serial: { ...s.serial, reconnect: c } }))}
+                        />
+
+                        <div className="space-y-2.5">
+                          <Label className="text-zinc-400">Unmapped Exclusions (one per line)</Label>
+                          <Textarea 
+                            rows={4} 
+                            value={draftSettings.excludedFromUnmapped.join("\n")}
+                            className="bg-zinc-950/50 border-zinc-800 text-zinc-200 resize-none"
+                            onChange={(e) => patchSettings((s) => ({ ...s, excludedFromUnmapped: e.currentTarget.value.split("\n").map(l => l.trim()).filter(Boolean) }))}
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </ScrollArea>
       </main>
@@ -536,6 +541,7 @@ export default function App() {
       {calibration && (
         <CalibrationOverlay
           state={calibration}
+          channelLabel={calibrationChannelLabel}
           remainingSeconds={Math.ceil(calibrationRemainingMs / 1000)}
           confirmLockSeconds={Math.ceil(calibrationConfirmLockMs / 1000)}
           confirmDisabled={calibrationActionBusy || calibrationConfirmLockMs > 0 || calibration.step === "saving"}
@@ -559,13 +565,15 @@ function SettingToggle({ label, desc, checked, disabled, onChange }: { label: st
   );
 }
 
-function ChannelModule({ channel, index, targets, hasCalibration, catalog, loadingCatalog, calibrating, canCalibrate, onCalibrate, onTargetsChange }: { channel: ChannelView | undefined; index: number; targets: AudioTarget[]; hasCalibration: boolean; catalog: AudioTargetCatalog; loadingCatalog: boolean; calibrating: boolean; canCalibrate: boolean; onCalibrate: () => void; onTargetsChange: (targets: AudioTarget[]) => void }) {
+function ChannelModule({ channel, index, targets, channelName, hasCalibration, catalog, loadingCatalog, onTargetsChange, onChannelNameChange }: { channel: ChannelView | undefined; index: number; targets: AudioTarget[]; channelName: string; hasCalibration: boolean; catalog: AudioTargetCatalog; loadingCatalog: boolean; onTargetsChange: (targets: AudioTarget[]) => void; onChannelNameChange: (name: string) => void }) {
   const [kind, setKind] = useState<AudioTargetKind>("process");
   const [name, setName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const kindNeedsName = ["process", "input_device", "output_device"].includes(kind);
   const canAdd = !kindNeedsName || name.trim().length > 0;
+  const fallbackChannelName = `Channel ${index + 1}`;
+  const displayChannelName = channelName.trim() || fallbackChannelName;
 
   function addTarget() {
     if (!canAdd) return;
@@ -575,24 +583,26 @@ function ChannelModule({ channel, index, targets, hasCalibration, catalog, loadi
 
   return (
     <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
-      <div className="p-5 border-b border-zinc-800/60 flex items-start justify-between bg-zinc-900/50">
-        <div>
-          <h3 className="font-medium text-zinc-100 flex items-center gap-2">
-            Channel {index + 1}
-            {!hasCalibration && <span className="w-2 h-2 rounded-full bg-amber-500" title="Needs Calibration" />}
-          </h3>
-          <p className="text-xs text-zinc-500 mt-1">Output Routing</p>
+      <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 className="font-medium text-zinc-100 flex items-center gap-2">
+              {displayChannelName}
+              {!hasCalibration && <span className="w-2 h-2 rounded-full bg-amber-500" title="Needs Calibration" />}
+            </h3>
+            <p className="text-xs text-zinc-500 mt-1">{fallbackChannelName}</p>
+          </div>
         </div>
-        <Button 
-          variant="outline" 
-          size="sm" 
-          className="h-8 text-xs bg-zinc-950/50 border-zinc-800 hover:bg-zinc-800 text-zinc-300"
-          onClick={onCalibrate}
-          disabled={!canCalibrate || calibrating}
-        >
-          {calibrating ? <LoaderCircle className="w-3 h-3 mr-1.5 animate-spin" /> : <Gauge className="w-3 h-3 mr-1.5" />}
-          Calibrate
-        </Button>
+
+        <div className="space-y-2">
+          <Label className="text-[11px] uppercase tracking-[0.18em] text-zinc-500">Channel name</Label>
+          <Input
+            value={channelName}
+            placeholder={fallbackChannelName}
+            onChange={(e) => onChannelNameChange(e.currentTarget.value)}
+            className="h-9 bg-zinc-950/60 border-zinc-800 text-zinc-100 placeholder:text-zinc-600"
+          />
+        </div>
       </div>
 
       <div className="p-5 flex-1 flex flex-col gap-6">
@@ -713,7 +723,7 @@ function TargetIcon({ target, catalog }: { target: AudioTarget; catalog: AudioTa
   return <AppWindow className={TARGET_ICON_CLASS} />;
 }
 
-function CalibrationOverlay({ state, remainingSeconds, confirmLockSeconds, confirmDisabled, onConfirm, onClose }: any) {
+function CalibrationOverlay({ state, channelLabel, remainingSeconds, confirmLockSeconds, confirmDisabled, onConfirm, onClose }: any) {
   const isAll = state.mode === "all";
   const capturing = ["capture_min", "capture_max"].includes(state.step);
   
@@ -727,7 +737,7 @@ function CalibrationOverlay({ state, remainingSeconds, confirmLockSeconds, confi
             </div>
             <div>
               <h2 className="text-xl font-semibold text-white">Hardware Calibration</h2>
-              <p className="text-sm text-zinc-400 mt-0.5">{isAll ? "All Channels" : `Channel ${state.channelIndex + 1}`}</p>
+              <p className="text-sm text-zinc-400 mt-0.5">{isAll ? "All Channels" : (channelLabel || `Channel ${state.channelIndex + 1}`)}</p>
             </div>
           </div>
           
@@ -763,4 +773,13 @@ function CalibrationOverlay({ state, remainingSeconds, confirmLockSeconds, confi
       </div>
     </div>
   );
+}
+
+function getChannelDisplayName(settings: AppSettings | null, index: number): string {
+  if (!settings) {
+    return `Channel ${index + 1}`;
+  }
+
+  const customName = settings.channelNames[index]?.trim();
+  return customName && customName.length > 0 ? customName : `Channel ${index + 1}`;
 }
