@@ -7,7 +7,6 @@ import {
   LoaderCircle,
   Mic,
   Monitor,
-  MoreHorizontal,
   SlidersHorizontal,
   Speaker,
   Trash2,
@@ -655,11 +654,11 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
               <button
                 type="button"
                 onClick={() => setShowAllTargets((current) => !current)}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/20 py-1.5 text-zinc-500 hover:text-zinc-200 transition-colors flex items-center justify-center"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/20 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-200 transition-colors flex items-center justify-center"
                 title={showAllTargets ? "Show less" : "Show all"}
                 aria-label={showAllTargets ? "Show less assigned targets" : "Show all assigned targets"}
               >
-                <MoreHorizontal className="w-4 h-4" />
+                {showAllTargets ? "Show less" : `Show all (${indexedTargets.length})`}
               </button>
             )}
           </div>
@@ -669,7 +668,7 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
       <div className="p-4 bg-zinc-950/50 border-t border-zinc-800/60">
         <div className="flex gap-2">
           <Select value={kind} onValueChange={(v) => setKind(v as AudioTargetKind)}>
-            <SelectTrigger className="w-1/3 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
+            <SelectTrigger className="w-40 shrink-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
@@ -677,43 +676,47 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
             </SelectContent>
           </Select>
           
-          <div className="flex-1 flex gap-2">
+          <div className="flex-1 min-w-0 flex gap-2">
             {kind === "process" ? (
-              <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
-                <SelectTrigger className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
-                  {name && selectedProcess ? (
-                    <div className="flex items-center gap-2 overflow-hidden">
-                      <ProcessCatalogIcon iconDataUrl={selectedProcess.iconDataUrl} />
-                      <span className="truncate">{selectedProcess.windowTitle}</span>
-                    </div>
-                  ) : (
-                    <SelectValue placeholder={loadingCatalog ? "Loading..." : "Process..."} />
-                  )}
-                </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
-                  <SelectItem value="__none__">Select process</SelectItem>
-                  {catalog.runningProcesses.map((p: any) => (
-                    <SelectItem key={`${p.processName}-${p.windowTitle}`} value={p.processName} className="text-xs">
-                      <div className="flex items-center gap-2">
-                        <ProcessCatalogIcon iconDataUrl={p.iconDataUrl} />
-                        <span className="truncate">{p.windowTitle}</span>
+              <div className="flex-1 min-w-0">
+                <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
+                  <SelectTrigger className="w-full min-w-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
+                    {name && selectedProcess ? (
+                      <div className="flex min-w-0 items-center gap-2 overflow-hidden">
+                        <ProcessCatalogIcon iconDataUrl={selectedProcess.iconDataUrl} />
+                        <span className="block min-w-0 truncate">{selectedProcess.windowTitle}</span>
                       </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                    ) : (
+                      <SelectValue placeholder={loadingCatalog ? "Loading..." : "Process..."} />
+                    )}
+                  </SelectTrigger>
+                  <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
+                    <SelectItem value="__none__">Select process</SelectItem>
+                    {catalog.runningProcesses.map((p: any) => (
+                      <SelectItem key={`${p.processName}-${p.windowTitle}`} value={p.processName} className="text-xs">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <ProcessCatalogIcon iconDataUrl={p.iconDataUrl} />
+                          <span className="block min-w-0 truncate">{p.windowTitle}</span>
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             ) : kind === "input_device" || kind === "output_device" ? (
-              <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
-                <SelectTrigger className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
-                  <SelectValue placeholder="Device..." />
-                </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
-                  <SelectItem value="__none__">Select device</SelectItem>
-                  {(kind === "input_device" ? catalog.inputDevices : catalog.outputDevices).map((d: any) => (
-                    <SelectItem key={d.name} value={d.name} className="text-xs">{d.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="flex-1 min-w-0">
+                <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
+                  <SelectTrigger className="w-full min-w-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
+                    <SelectValue placeholder="Device..." />
+                  </SelectTrigger>
+                  <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
+                    <SelectItem value="__none__">Select device</SelectItem>
+                    {(kind === "input_device" ? catalog.inputDevices : catalog.outputDevices).map((d: any) => (
+                      <SelectItem key={d.name} value={d.name} className="text-xs">{d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             ) : (
               <Input className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-500 text-xs h-9" value={kind} disabled />
             )}
