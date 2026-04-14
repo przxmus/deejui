@@ -1,3 +1,4 @@
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import * as api from "@/lib/api";
@@ -31,6 +32,7 @@ export function useRuntimeModel(): RuntimeModel {
   const bootstrappedRef = useRef(false);
   const pollingRef = useRef(false);
   const serialConnectedRef = useRef(false);
+  const realtimeEnabledRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -81,7 +83,7 @@ export function useRuntimeModel(): RuntimeModel {
   useEffect(() => {
     let disposed = false;
     let pollTimer: number | null = null;
-    let frameId: number | null = null;
+    let unlisten: UnlistenFn | null = null;
 
     const pollStatus = async () => {
       if (disposed || pollingRef.current) {
@@ -99,7 +101,7 @@ export function useRuntimeModel(): RuntimeModel {
             wasSerialConnected !== nextStatus.serialConnected &&
             document.visibilityState === "visible"
           ) {
-            schedulePolling();
+            void applyUpdateMode();
           }
         }
       } catch {
@@ -109,48 +111,83 @@ export function useRuntimeModel(): RuntimeModel {
       }
     };
 
-    const clearPolling = () => {
+    const setRealtimeStatusUpdates = async (enabled: boolean) => {
+      if (realtimeEnabledRef.current === enabled) {
+        return;
+      }
+      realtimeEnabledRef.current = enabled;
+      try {
+        await api.setRealtimeStatusUpdates(enabled);
+      } catch {
+        // Keep UI mode changes best-effort.
+      }
+    };
+
+    const stopPolling = () => {
       if (pollTimer !== null) {
         window.clearInterval(pollTimer);
         pollTimer = null;
       }
-      if (frameId !== null) {
-        window.cancelAnimationFrame(frameId);
-        frameId = null;
-      }
     };
 
-    const schedulePolling = () => {
-      clearPolling();
-      const isVisible = document.visibilityState === "visible";
-      if (isVisible && serialConnectedRef.current) {
-        const tick = () => {
-          if (disposed) {
-            return;
-          }
-          void pollStatus();
-          frameId = window.requestAnimationFrame(tick);
-        };
-        frameId = window.requestAnimationFrame(tick);
+    const stopRealtimeListener = async () => {
+      if (!unlisten) {
         return;
       }
+      const dispose = unlisten;
+      unlisten = null;
+      await dispose();
+    };
 
-      const intervalMs = isVisible ? 180 : 1200;
+    const startRealtimeListener = async () => {
+      if (unlisten) {
+        return;
+      }
+      unlisten = await listen<RuntimeStatusSnapshot>("runtime://status", (event) => {
+        setStatus(event.payload);
+        serialConnectedRef.current = event.payload.serialConnected;
+      });
+    };
+
+    const startPolling = (intervalMs: number) => {
+      stopPolling();
       pollTimer = window.setInterval(() => void pollStatus(), intervalMs);
     };
 
-    schedulePolling();
+    const applyUpdateMode = async () => {
+      const isVisible = document.visibilityState === "visible";
+      const shouldUseRealtime = isVisible && serialConnectedRef.current;
+      if (shouldUseRealtime) {
+        stopPolling();
+        await startRealtimeListener();
+        await setRealtimeStatusUpdates(true);
+        return;
+      }
+
+      await setRealtimeStatusUpdates(false);
+      await stopRealtimeListener();
+      const intervalMs = isVisible ? 180 : 1200;
+      startPolling(intervalMs);
+    };
+
     void pollStatus();
+    void applyUpdateMode();
     const handleVisibilityChange = () => {
-      schedulePolling();
       void pollStatus();
+      void applyUpdateMode();
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       disposed = true;
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      clearPolling();
+      stopPolling();
+      if (unlisten) {
+        void unlisten();
+        unlisten = null;
+      }
+      realtimeEnabledRef.current = false;
+      void api.setRealtimeStatusUpdates(false);
     };
   }, []);
 
