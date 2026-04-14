@@ -31,8 +31,9 @@ export function useRuntimeModel(): RuntimeModel {
   const [status, setStatus] = useState<RuntimeStatusSnapshot | null>(null);
   const bootstrappedRef = useRef(false);
   const pollingRef = useRef(false);
-  const serialConnectedRef = useRef(false);
   const realtimeEnabledRef = useRef(false);
+  const pendingStatusRef = useRef<RuntimeStatusSnapshot | null>(null);
+  const statusFrameRef = useRef<number | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -43,7 +44,6 @@ export function useRuntimeModel(): RuntimeModel {
       setSettings(data.settings);
       setProfiles(data.profiles);
       setStatus(data.status);
-      serialConnectedRef.current = data.status.serialConnected;
       setError(null);
       bootstrappedRef.current = true;
     } catch (err) {
@@ -85,6 +85,22 @@ export function useRuntimeModel(): RuntimeModel {
     let pollTimer: number | null = null;
     let unlisten: UnlistenFn | null = null;
 
+    const setRuntimeStatus = (nextStatus: RuntimeStatusSnapshot) => {
+      pendingStatusRef.current = nextStatus;
+      if (statusFrameRef.current !== null) {
+        return;
+      }
+
+      statusFrameRef.current = window.requestAnimationFrame(() => {
+        statusFrameRef.current = null;
+        const pendingStatus = pendingStatusRef.current;
+        pendingStatusRef.current = null;
+        if (!disposed && pendingStatus) {
+          setStatus(pendingStatus);
+        }
+      });
+    };
+
     const pollStatus = async () => {
       if (disposed || pollingRef.current) {
         return;
@@ -94,15 +110,7 @@ export function useRuntimeModel(): RuntimeModel {
       try {
         const nextStatus = await api.getStatus();
         if (!disposed) {
-          setStatus(nextStatus);
-          const wasSerialConnected = serialConnectedRef.current;
-          serialConnectedRef.current = nextStatus.serialConnected;
-          if (
-            wasSerialConnected !== nextStatus.serialConnected &&
-            document.visibilityState === "visible"
-          ) {
-            void applyUpdateMode();
-          }
+          setRuntimeStatus(nextStatus);
         }
       } catch {
         // Keep last known status when polling fails temporarily.
@@ -130,23 +138,16 @@ export function useRuntimeModel(): RuntimeModel {
       }
     };
 
-    const stopRealtimeListener = async () => {
-      if (!unlisten) {
-        return;
-      }
-      const dispose = unlisten;
-      unlisten = null;
-      await dispose();
-    };
-
     const startRealtimeListener = async () => {
       if (unlisten) {
         return;
       }
-      unlisten = await listen<RuntimeStatusSnapshot>("runtime://status", (event) => {
-        setStatus(event.payload);
-        serialConnectedRef.current = event.payload.serialConnected;
-      });
+      unlisten = await listen<RuntimeStatusSnapshot>(
+        "runtime://status",
+        (event) => {
+          setRuntimeStatus(event.payload);
+        },
+      );
     };
 
     const startPolling = (intervalMs: number) => {
@@ -155,9 +156,7 @@ export function useRuntimeModel(): RuntimeModel {
     };
 
     const applyUpdateMode = async () => {
-      const isVisible = document.visibilityState === "visible";
-      const shouldUseRealtime = isVisible && serialConnectedRef.current;
-      if (shouldUseRealtime) {
+      if (document.hasFocus()) {
         stopPolling();
         await startRealtimeListener();
         await setRealtimeStatusUpdates(true);
@@ -165,23 +164,30 @@ export function useRuntimeModel(): RuntimeModel {
       }
 
       await setRealtimeStatusUpdates(false);
-      await stopRealtimeListener();
-      const intervalMs = isVisible ? 180 : 1200;
-      startPolling(intervalMs);
+      await startRealtimeListener();
+      startPolling(1200);
     };
 
     void pollStatus();
     void applyUpdateMode();
-    const handleVisibilityChange = () => {
+    const handleFocusChange = () => {
       void pollStatus();
       void applyUpdateMode();
     };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleFocusChange);
+    window.addEventListener("blur", handleFocusChange);
+    document.addEventListener("visibilitychange", handleFocusChange);
 
     return () => {
       disposed = true;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleFocusChange);
+      window.removeEventListener("blur", handleFocusChange);
+      document.removeEventListener("visibilitychange", handleFocusChange);
       stopPolling();
+      if (statusFrameRef.current !== null) {
+        window.cancelAnimationFrame(statusFrameRef.current);
+        statusFrameRef.current = null;
+      }
       if (unlisten) {
         void unlisten();
         unlisten = null;
