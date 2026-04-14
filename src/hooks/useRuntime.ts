@@ -79,6 +79,7 @@ export function useRuntimeModel(): RuntimeModel {
   }, [refresh]);
 
   useEffect(() => {
+    let disposed = false;
     let unlisten: UnlistenFn | null = null;
     void listen<RuntimeStatusSnapshot>("runtime://status", (event) => {
       pendingStatusRef.current = event.payload;
@@ -95,12 +96,18 @@ export function useRuntimeModel(): RuntimeModel {
         }
       });
     }).then((dispose) => {
+      if (disposed) {
+        dispose();
+        return;
+      }
       unlisten = dispose;
     });
 
     return () => {
+      disposed = true;
       if (statusFrameRef.current !== null) {
         window.cancelAnimationFrame(statusFrameRef.current);
+        statusFrameRef.current = null;
       }
       if (unlisten) {
         unlisten();
