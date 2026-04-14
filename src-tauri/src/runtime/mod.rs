@@ -521,7 +521,8 @@ impl<R: Runtime> RuntimeState<R> {
     }
 
     pub async fn set_realtime_status_updates(&self, enabled: bool) {
-        self.realtime_status_updates.store(enabled, Ordering::Relaxed);
+        self.realtime_status_updates
+            .store(enabled, Ordering::Relaxed);
         if enabled {
             *self.last_frame_status_emit.lock().await = None;
             self.emit_runtime_update().await;
@@ -846,7 +847,6 @@ impl<R: Runtime> RuntimeState<R> {
                 if !self.should_emit_frame_status().await {
                     return;
                 }
-                return;
             }
             HardwareEvent::ProtocolError(reason) => {
                 *self.serial_error.write().await = Some(reason);
