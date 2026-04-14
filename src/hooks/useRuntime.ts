@@ -1,4 +1,5 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import * as api from "@/lib/api";
@@ -34,6 +35,7 @@ export function useRuntimeModel(): RuntimeModel {
   const realtimeEnabledRef = useRef(false);
   const pendingStatusRef = useRef<RuntimeStatusSnapshot | null>(null);
   const statusFrameRef = useRef<number | null>(null);
+  const updateModeVersionRef = useRef(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -155,38 +157,80 @@ export function useRuntimeModel(): RuntimeModel {
       pollTimer = window.setInterval(() => void pollStatus(), intervalMs);
     };
 
-    const applyUpdateMode = async () => {
-      if (document.hasFocus()) {
+    const applyUpdateMode = async (focused: boolean) => {
+      const version = ++updateModeVersionRef.current;
+
+      if (focused) {
         stopPolling();
         await startRealtimeListener();
+        if (disposed || version !== updateModeVersionRef.current) {
+          return;
+        }
         await setRealtimeStatusUpdates(true);
+        if (disposed || version !== updateModeVersionRef.current) {
+          return;
+        }
         return;
       }
 
       await setRealtimeStatusUpdates(false);
+      if (disposed || version !== updateModeVersionRef.current) {
+        return;
+      }
       await startRealtimeListener();
+      if (disposed || version !== updateModeVersionRef.current) {
+        return;
+      }
       startPolling(600);
     };
 
-    void pollStatus();
-    void applyUpdateMode();
-    const handleFocusChange = () => {
-      void pollStatus();
-      void applyUpdateMode();
+    const syncUpdateMode = async () => {
+      try {
+        const focused = await getCurrentWindow().isFocused();
+        if (!disposed) {
+          await applyUpdateMode(focused);
+        }
+      } catch {
+        await applyUpdateMode(document.visibilityState === "visible");
+      }
     };
-    window.addEventListener("focus", handleFocusChange);
-    window.addEventListener("blur", handleFocusChange);
-    document.addEventListener("visibilitychange", handleFocusChange);
+
+    void pollStatus();
+    void syncUpdateMode();
+    const handleWindowFocusChange = (focused: boolean) => {
+      void pollStatus();
+      void applyUpdateMode(focused);
+    };
+    const handleVisibilityChange = () => {
+      void pollStatus();
+      void syncUpdateMode();
+    };
+    let unlistenFocusChanged: UnlistenFn | null = null;
+    void getCurrentWindow()
+      .onFocusChanged(({ payload }) => {
+        handleWindowFocusChange(payload);
+      })
+      .then((dispose) => {
+        if (disposed) {
+          dispose();
+          return;
+        }
+        unlistenFocusChanged = dispose;
+      })
+      .catch(() => undefined);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       disposed = true;
-      window.removeEventListener("focus", handleFocusChange);
-      window.removeEventListener("blur", handleFocusChange);
-      document.removeEventListener("visibilitychange", handleFocusChange);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       stopPolling();
       if (statusFrameRef.current !== null) {
         window.cancelAnimationFrame(statusFrameRef.current);
         statusFrameRef.current = null;
+      }
+      if (unlistenFocusChanged) {
+        void unlistenFocusChanged();
+        unlistenFocusChanged = null;
       }
       if (unlisten) {
         void unlisten();
