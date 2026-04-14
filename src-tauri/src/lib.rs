@@ -26,6 +26,8 @@ type DesktopRuntimeState = RuntimeState<tauri::Wry>;
 struct SharedAppState {
     runtime: Arc<DesktopRuntimeState>,
     allow_exit: AtomicBool,
+    main_window_ready: AtomicBool,
+    main_window_creating: AtomicBool,
 }
 
 #[tauri::command]
@@ -203,6 +205,22 @@ fn cmd_show_main_window(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn cmd_main_window_ready(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, SharedAppState>,
+) -> Result<(), String> {
+    state.main_window_creating.store(false, Ordering::SeqCst);
+    state.main_window_ready.store(true, Ordering::SeqCst);
+
+    if let Some(window) = app.get_webview_window("main") {
+        window.show().map_err(|err| err.to_string())?;
+        window.set_focus().map_err(|err| err.to_string())?;
+    }
+
+    Ok(())
+}
+
 fn load_profile_manager(persistence: &AppPersistence) -> (ProfileManager, AppSettings) {
     let loaded_profiles = persistence
         .load_profiles()
@@ -222,17 +240,37 @@ fn load_profile_manager(persistence: &AppPersistence) -> (ProfileManager, AppSet
 
 fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("main") {
-        window.show()?;
-        window.set_focus()?;
+        let is_ready = app
+            .try_state::<SharedAppState>()
+            .map(|state| state.main_window_ready.load(Ordering::SeqCst))
+            .unwrap_or(true);
+
+        if is_ready {
+            window.show()?;
+            window.set_focus()?;
+        }
         return Ok(());
     }
 
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    if let Some(state) = app.try_state::<SharedAppState>() {
+        if state.main_window_creating.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        state.main_window_ready.store(false, Ordering::SeqCst);
+    }
+
+    let window_result = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("DeeJ UI")
         .inner_size(1440.0, 810.0)
         .min_inner_size(1152.0, 648.0)
         .visible(false)
-        .build()?;
+        .build();
+
+    if let Some(state) = app.try_state::<SharedAppState>() {
+        state.main_window_creating.store(false, Ordering::SeqCst);
+    }
+
+    window_result?;
     Ok(())
 }
 
@@ -312,6 +350,8 @@ pub fn run() {
             app.manage(SharedAppState {
                 runtime: Arc::clone(&runtime),
                 allow_exit: AtomicBool::new(false),
+                main_window_ready: AtomicBool::new(true),
+                main_window_creating: AtomicBool::new(false),
             });
 
             if settings.serial.com_port.is_some() {
@@ -329,6 +369,10 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                if let Some(state) = window.app_handle().try_state::<SharedAppState>() {
+                    state.main_window_ready.store(false, Ordering::SeqCst);
+                    state.main_window_creating.store(false, Ordering::SeqCst);
+                }
                 let _ = window.destroy();
             }
         })
@@ -355,7 +399,8 @@ pub fn run() {
             cmd_cancel_mixer_calibration,
             cmd_complete_mixer_calibration,
             cmd_complete_all_mixer_calibration,
-            cmd_show_main_window
+            cmd_show_main_window,
+            cmd_main_window_ready
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
