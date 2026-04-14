@@ -176,6 +176,10 @@ impl AudioApplyCache {
         );
     }
 
+    fn remove_target(&mut self, target: &AudioTarget) {
+        self.targets.remove(&audio_apply_key(target));
+    }
+
     fn clear(&mut self) {
         self.targets.clear();
     }
@@ -183,6 +187,8 @@ impl AudioApplyCache {
 
 const AUDIO_APPLY_EPSILON: f32 = 0.004;
 const AUDIO_CATALOG_TTL: Duration = Duration::from_secs(30);
+const PROCESS_TARGET_WATCH_INTERVAL: Duration = Duration::from_secs(4);
+const PROCESS_TARGET_WATCH_IDLE_INTERVAL: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Default)]
 struct AudioCatalogCache {
@@ -284,6 +290,11 @@ impl<R: Runtime> RuntimeState<R> {
                     other => runtime.handle_event(other).await,
                 }
             }
+        });
+
+        let runtime = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            runtime.watch_process_target_restarts().await;
         });
     }
 
@@ -989,6 +1000,83 @@ impl<R: Runtime> RuntimeState<R> {
             cache.record(&state.target, state.level, state.muted);
         }
     }
+
+    async fn watch_process_target_restarts(&self) {
+        let mut previous_running_processes = HashSet::new();
+
+        loop {
+            let settings = self.settings.read().await.clone();
+            if !has_process_targets(&settings) {
+                previous_running_processes.clear();
+                tokio::time::sleep(PROCESS_TARGET_WATCH_IDLE_INTERVAL).await;
+                continue;
+            }
+
+            let running_processes = match self.audio_service.list_running_processes() {
+                Ok(processes) => processes
+                    .into_iter()
+                    .map(|name| normalize_process_name_for_watch(&name))
+                    .collect::<HashSet<_>>(),
+                Err(err) => {
+                    tauri_plugin_log::log::warn!("process watch list failed: {err}");
+                    tokio::time::sleep(PROCESS_TARGET_WATCH_INTERVAL).await;
+                    continue;
+                }
+            };
+
+            if running_processes != previous_running_processes {
+                previous_running_processes = running_processes;
+                let pending = self.collect_process_pending_target_states(&settings).await;
+                if !pending.is_empty() {
+                    {
+                        let mut cache = self.audio_apply_cache.lock().await;
+                        for state in pending.values() {
+                            cache.remove_target(&state.target);
+                        }
+                    }
+
+                    let mapped = mapped_process_targets(&settings);
+                    let excluded = excluded_processes(&settings);
+                    if let Err(err) = self
+                        .apply_pending_target_states_if_changed(pending, &mapped, &excluded)
+                        .await
+                    {
+                        tauri_plugin_log::log::warn!(
+                            "reapply process target volumes after process list change failed: {err}"
+                        );
+                    }
+                }
+            }
+
+            tokio::time::sleep(PROCESS_TARGET_WATCH_INTERVAL).await;
+        }
+    }
+
+    async fn collect_process_pending_target_states(
+        &self,
+        settings: &AppSettings,
+    ) -> HashMap<AudioApplyKey, PendingTargetState> {
+        let channels = self.channels.read().await.clone();
+        let mut pending = HashMap::new();
+
+        for channel in &channels {
+            let Some(targets) = settings.slider_targets.get(channel.index) else {
+                continue;
+            };
+            let level = channel.smoothed_level;
+            let muted = channel.is_muted || channel.is_inline_muted;
+
+            for target in targets
+                .iter()
+                .filter(|target| target.kind == AudioTargetKind::Process)
+                .cloned()
+            {
+                merge_target_state(&mut pending, target, level, muted);
+            }
+        }
+
+        pending
+    }
 }
 
 fn resolve_serial_port(
@@ -1051,6 +1139,14 @@ fn excluded_processes(settings: &AppSettings) -> HashSet<String> {
     settings.excluded_from_unmapped.iter().cloned().collect()
 }
 
+fn has_process_targets(settings: &AppSettings) -> bool {
+    settings
+        .slider_targets
+        .iter()
+        .flat_map(|targets| targets.iter())
+        .any(|target| target.kind == AudioTargetKind::Process)
+}
+
 fn audio_apply_key(target: &AudioTarget) -> AudioApplyKey {
     AudioApplyKey {
         kind: target.kind,
@@ -1081,6 +1177,10 @@ fn merge_target_state(
             muted,
         },
     );
+}
+
+fn normalize_process_name_for_watch(name: &str) -> String {
+    name.trim().to_ascii_lowercase().trim_end_matches(".exe").to_string()
 }
 
 fn icon_letter_for_process(process_name: &str) -> String {
