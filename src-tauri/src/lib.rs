@@ -6,6 +6,8 @@ pub mod runtime;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::sleep;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -263,6 +265,36 @@ fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
+fn start_webview_watchdog<R: Runtime>(app: AppHandle<R>) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            sleep(Duration::from_secs(20)).await;
+
+            let Some(window) = app.get_webview_window("main") else {
+                continue;
+            };
+
+            if window
+                .eval("window.__deejuiWatchdogPing = Date.now();")
+                .is_ok()
+            {
+                continue;
+            }
+
+            tauri_plugin_log::log::warn!(
+                "main webview stopped responding; recreating the window"
+            );
+
+            let should_restore_visibility = window.is_visible().unwrap_or(true);
+            let _ = window.destroy();
+
+            if should_restore_visibility {
+                let _ = ensure_main_window(&app);
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -278,7 +310,7 @@ pub fn run() {
             Some(vec!["--autostart"]),
         ))
         .setup(|app| {
-            let app_handle = app.handle();
+            let app_handle = app.handle().clone();
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -315,6 +347,7 @@ pub fn run() {
             }
 
             create_tray(&app_handle)?;
+            start_webview_watchdog(app_handle);
             Ok(())
         })
         .on_window_event(|window, event| {
