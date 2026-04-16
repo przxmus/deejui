@@ -1,7 +1,7 @@
 {
   "name": "deejui-app",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Very fast, ultra lightweight alternative for deej that is less buggy than original and also lighter than DeejNG. Only for Windows (ATM).",
   "author": "przxmus <przxmus@icloud.com>",
   "license": "Non-commercial",
