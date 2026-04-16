@@ -292,19 +292,26 @@ function ProcessTargetSelect({
           </div>
           <div
             className={cn(
-              "pointer-events-none absolute inset-x-0 top-0 flex h-8 items-start justify-center bg-gradient-to-b from-zinc-950/80 to-transparent pt-1 transition-opacity",
+              "pointer-events-none absolute inset-x-0 top-0 flex h-12 items-start justify-center bg-gradient-to-b from-zinc-950 via-zinc-950/80 to-transparent pt-1.5 transition-opacity",
               scrollIndicators.top ? "opacity-100" : "opacity-0",
             )}
           >
-            <ChevronDown className="h-3.5 w-3.5 rotate-180 text-zinc-400" />
+            <span className="rounded-full border border-zinc-600/80 bg-zinc-950/95 px-3 py-0.5 shadow-lg shadow-black/40">
+              <ChevronDown
+                strokeWidth={3}
+                className="h-4 w-4 rotate-180 text-zinc-100"
+              />
+            </span>
           </div>
           <div
             className={cn(
-              "pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center bg-gradient-to-t from-zinc-950/80 to-transparent pb-1 transition-opacity",
+              "pointer-events-none absolute inset-x-0 bottom-0 flex h-12 items-end justify-center bg-gradient-to-t from-zinc-950 via-zinc-950/80 to-transparent pb-1.5 transition-opacity",
               scrollIndicators.bottom ? "opacity-100" : "opacity-0",
             )}
           >
-            <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+            <span className="rounded-full border border-zinc-600/80 bg-zinc-950/95 px-3 py-0.5 shadow-lg shadow-black/40">
+              <ChevronDown strokeWidth={3} className="h-4 w-4 text-zinc-100" />
+            </span>
           </div>
         </div>
       )}
