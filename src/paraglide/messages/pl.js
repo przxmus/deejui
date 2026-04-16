@@ -26,7 +26,6 @@
 /** @typedef {{}} Settings_Hardware_InterfaceInputs */
 /** @typedef {{}} Settings_Language_SectionInputs */
 /** @typedef {{}} Settings_Language_LabelInputs */
-/** @typedef {{}} Settings_Language_DescriptionInputs */
 /** @typedef {{}} Settings_Language_EnglishInputs */
 /** @typedef {{}} Settings_Language_PolishInputs */
 /** @typedef {{}} Settings_Launch_On_Boot_LabelInputs */
@@ -204,10 +203,6 @@ export const settings_language_section = /** @type {(inputs: Settings_Language_S
 
 export const settings_language_label = /** @type {(inputs: Settings_Language_LabelInputs) => LocalizedString} */ () => {
 	return /** @type {LocalizedString} */ (`Język aplikacji`)
-};
-
-export const settings_language_description = /** @type {(inputs: Settings_Language_DescriptionInputs) => LocalizedString} */ () => {
-	return /** @type {LocalizedString} */ (`Domyślny język jest brany z preferencji systemu. Niewspierane języki przełączają się na angielski.`)
 };
 
 export const settings_language_english = /** @type {(inputs: Settings_Language_EnglishInputs) => LocalizedString} */ () => {

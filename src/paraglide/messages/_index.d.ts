@@ -365,20 +365,6 @@ export const settings_language_label: ((inputs?: Settings_Language_LabelInputs, 
 /**
 * | output |
 * | --- |
-* | "The default language follows your system preference. Unsupported languages fall back to English." |
-*
-* @param {Settings_Language_DescriptionInputs} inputs
-* @param {{ locale?: "en" | "pl" }} options
-* @returns {LocalizedString}
-*/
-export const settings_language_description: ((inputs?: Settings_Language_DescriptionInputs, options?: {
-    locale?: "en" | "pl";
-}) => LocalizedString) & import("../runtime.js").MessageMetadata<Settings_Language_DescriptionInputs, {
-    locale?: "en" | "pl";
-}, {}>;
-/**
-* | output |
-* | --- |
 * | "English" |
 *
 * @param {Settings_Language_EnglishInputs} inputs
@@ -1427,7 +1413,6 @@ export type Settings_System_BehaviorInputs = {};
 export type Settings_Hardware_InterfaceInputs = {};
 export type Settings_Language_SectionInputs = {};
 export type Settings_Language_LabelInputs = {};
-export type Settings_Language_DescriptionInputs = {};
 export type Settings_Language_EnglishInputs = {};
 export type Settings_Language_PolishInputs = {};
 export type Settings_Launch_On_Boot_LabelInputs = {};

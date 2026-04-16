@@ -25,7 +25,6 @@
   "settings_hardware_interface": "Interfejs sprzętowy",
   "settings_language_section": "Język",
   "settings_language_label": "Język aplikacji",
-  "settings_language_description": "Domyślny język jest brany z preferencji systemu. Niewspierane języki przełączają się na angielski.",
   "settings_language_english": "Angielski",
   "settings_language_polish": "Polski",
   "settings_launch_on_boot_label": "Uruchamiaj przy starcie systemu",

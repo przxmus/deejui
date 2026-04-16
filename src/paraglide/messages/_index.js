@@ -28,7 +28,6 @@ import { getLocale, experimentalStaticLocale } from "../runtime.js"
 /** @typedef {{}} Settings_Hardware_InterfaceInputs */
 /** @typedef {{}} Settings_Language_SectionInputs */
 /** @typedef {{}} Settings_Language_LabelInputs */
-/** @typedef {{}} Settings_Language_DescriptionInputs */
 /** @typedef {{}} Settings_Language_EnglishInputs */
 /** @typedef {{}} Settings_Language_PolishInputs */
 /** @typedef {{}} Settings_Launch_On_Boot_LabelInputs */
@@ -467,20 +466,6 @@ export const settings_language_label = /** @type {((inputs?: Settings_Language_L
 	const locale = experimentalStaticLocale ?? options.locale ?? getLocale()
 	if (locale === "en") return __en.settings_language_label(inputs)
 	return __pl.settings_language_label(inputs)
-});
-/**
-* | output |
-* | --- |
-* | "The default language follows your system preference. Unsupported languages fall back to English." |
-*
-* @param {Settings_Language_DescriptionInputs} inputs
-* @param {{ locale?: "en" | "pl" }} options
-* @returns {LocalizedString}
-*/
-export const settings_language_description = /** @type {((inputs?: Settings_Language_DescriptionInputs, options?: { locale?: "en" | "pl" }) => LocalizedString) & import('../runtime.js').MessageMetadata<Settings_Language_DescriptionInputs, { locale?: "en" | "pl" }, {}>} */ ((inputs = {}, options = {}) => {
-	const locale = experimentalStaticLocale ?? options.locale ?? getLocale()
-	if (locale === "en") return __en.settings_language_description(inputs)
-	return __pl.settings_language_description(inputs)
 });
 /**
 * | output |

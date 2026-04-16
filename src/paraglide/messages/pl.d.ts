@@ -25,7 +25,6 @@
 /** @typedef {{}} Settings_Hardware_InterfaceInputs */
 /** @typedef {{}} Settings_Language_SectionInputs */
 /** @typedef {{}} Settings_Language_LabelInputs */
-/** @typedef {{}} Settings_Language_DescriptionInputs */
 /** @typedef {{}} Settings_Language_EnglishInputs */
 /** @typedef {{}} Settings_Language_PolishInputs */
 /** @typedef {{}} Settings_Launch_On_Boot_LabelInputs */
@@ -125,7 +124,6 @@ export const settings_system_behavior: (inputs: Settings_System_BehaviorInputs) 
 export const settings_hardware_interface: (inputs: Settings_Hardware_InterfaceInputs) => LocalizedString;
 export const settings_language_section: (inputs: Settings_Language_SectionInputs) => LocalizedString;
 export const settings_language_label: (inputs: Settings_Language_LabelInputs) => LocalizedString;
-export const settings_language_description: (inputs: Settings_Language_DescriptionInputs) => LocalizedString;
 export const settings_language_english: (inputs: Settings_Language_EnglishInputs) => LocalizedString;
 export const settings_language_polish: (inputs: Settings_Language_PolishInputs) => LocalizedString;
 export const settings_launch_on_boot_label: (inputs: Settings_Launch_On_Boot_LabelInputs) => LocalizedString;
@@ -228,7 +226,6 @@ export type Settings_System_BehaviorInputs = {};
 export type Settings_Hardware_InterfaceInputs = {};
 export type Settings_Language_SectionInputs = {};
 export type Settings_Language_LabelInputs = {};
-export type Settings_Language_DescriptionInputs = {};
 export type Settings_Language_EnglishInputs = {};
 export type Settings_Language_PolishInputs = {};
 export type Settings_Launch_On_Boot_LabelInputs = {};

@@ -25,7 +25,6 @@
   "settings_hardware_interface": "Hardware interface",
   "settings_language_section": "Language",
   "settings_language_label": "App language",
-  "settings_language_description": "The default language follows your system preference. Unsupported languages fall back to English.",
   "settings_language_english": "English",
   "settings_language_polish": "Polish",
   "settings_launch_on_boot_label": "Launch on system boot",

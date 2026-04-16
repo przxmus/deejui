@@ -46,11 +46,7 @@ import {
   type SupportedLocale,
 } from "@/lib/i18n";
 import { resolveFallbackSerialPort } from "@/lib/serial";
-import type {
-  AppSettings,
-  AudioTarget,
-  AudioTargetCatalog,
-} from "@/lib/types";
+import type { AppSettings, AudioTarget, AudioTargetCatalog } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages.js";
 
@@ -99,14 +95,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void getVersion().then(setAppVersion).catch(() => {});
+    void getVersion()
+      .then(setAppVersion)
+      .catch(() => {});
     void checkForUpdates(true);
-    const timer = window.setInterval(() => void checkForUpdates(true), UPDATE_CHECK_INTERVAL_MS);
+    const timer = window.setInterval(
+      () => void checkForUpdates(true),
+      UPDATE_CHECK_INTERVAL_MS,
+    );
     return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => void refreshSerialPorts(false), 5000);
+    const timer = window.setInterval(
+      () => void refreshSerialPorts(false),
+      5000,
+    );
     return () => window.clearInterval(timer);
   }, []);
 
@@ -134,7 +138,9 @@ export default function App() {
           setIsDirty(false);
           await refreshRuntime();
         } catch (error) {
-          setActionError(error instanceof Error ? error.message : String(error));
+          setActionError(
+            error instanceof Error ? error.message : String(error),
+          );
         }
       })();
     }, 350);
@@ -152,13 +158,23 @@ export default function App() {
   }, [draftSettings, runtime.status?.serialConnected, serialPorts]);
 
   useEffect(() => {
-    if (!calibration || !["await_min", "capture_min", "await_max", "capture_max"].includes(calibration.step)) return;
+    if (
+      !calibration ||
+      !["await_min", "capture_min", "await_max", "capture_max"].includes(
+        calibration.step,
+      )
+    )
+      return;
     const timer = window.setInterval(() => setCalibrationTick(Date.now()), 100);
     return () => window.clearInterval(timer);
   }, [calibration]);
 
   useEffect(() => {
-    if (!calibration || (calibration.step !== "capture_min" && calibration.step !== "capture_max")) return;
+    if (
+      !calibration ||
+      (calibration.step !== "capture_min" && calibration.step !== "capture_max")
+    )
+      return;
     const elapsed = calibrationTick - calibration.startedAt;
     if (elapsed < CALIBRATION_STEP_MS) return;
 
@@ -169,29 +185,71 @@ export default function App() {
           setCalibration((c) => {
             if (!c || c.step !== "capture_min") return c;
             const now = Date.now();
-            return { ...c, step: "await_max", startedAt: now, confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS, error: null };
+            return {
+              ...c,
+              step: "await_max",
+              startedAt: now,
+              confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
+              error: null,
+            };
           });
         } catch (error) {
-          setCalibration((c) => c ? { ...c, step: "await_min", error: String(error) } : c);
+          setCalibration((c) =>
+            c ? { ...c, step: "await_min", error: String(error) } : c,
+          );
         }
       })();
       return;
     }
 
-    setCalibration((c) => c && c.step === "capture_max" ? { ...c, step: "saving", error: null } : c);
+    setCalibration((c) =>
+      c && c.step === "capture_max" ? { ...c, step: "saving", error: null } : c,
+    );
     void (async () => {
       try {
         if (calibration.mode === "all") {
           const batchResult = await api.completeAllMixerCalibration();
           await refreshRuntime();
-          setCalibration((c) => c ? { ...c, step: "done", startedAt: Date.now(), confirmEnabledAt: Date.now(), batchResult, error: null } : c);
+          setCalibration((c) =>
+            c
+              ? {
+                  ...c,
+                  step: "done",
+                  startedAt: Date.now(),
+                  confirmEnabledAt: Date.now(),
+                  batchResult,
+                  error: null,
+                }
+              : c,
+          );
           return;
         }
         const result = await api.completeMixerCalibration();
         await refreshRuntime();
-        setCalibration((c) => c ? { ...c, step: "done", startedAt: Date.now(), confirmEnabledAt: Date.now(), result, error: null } : c);
+        setCalibration((c) =>
+          c
+            ? {
+                ...c,
+                step: "done",
+                startedAt: Date.now(),
+                confirmEnabledAt: Date.now(),
+                result,
+                error: null,
+              }
+            : c,
+        );
       } catch (error) {
-        setCalibration((c) => c ? { ...c, step: "await_max", startedAt: Date.now(), confirmEnabledAt: Date.now() + CALIBRATION_CONFIRM_LOCK_MS, error: String(error) } : c);
+        setCalibration((c) =>
+          c
+            ? {
+                ...c,
+                step: "await_max",
+                startedAt: Date.now(),
+                confirmEnabledAt: Date.now() + CALIBRATION_CONFIRM_LOCK_MS,
+                error: String(error),
+              }
+            : c,
+        );
       }
     })();
   }, [calibration, calibrationTick, refreshRuntime]);
@@ -199,14 +257,39 @@ export default function App() {
   const channels = runtime.status?.channels ?? [];
   const languageOptions = getLanguageOptions();
   const currentLocale = getCurrentLocale();
-  const channelCount = useMemo(() => Math.max(draftSettings?.sliderTargets.length ?? 0, draftSettings?.channelNames.length ?? 0, channels.length, 4), [channels.length, draftSettings?.channelNames.length, draftSettings?.sliderTargets.length]);
-  const visibleError = actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
-  const calibrationActionBusy = busy !== null && (busy.startsWith("calibrate-") || busy.startsWith("calibrate_"));
-  const calibrationRemainingMs = calibration && ["capture_min", "capture_max"].includes(calibration.step) ? Math.max(CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt), 0) : 0;
-  const calibrationConfirmLockMs = calibration ? Math.max(calibration.confirmEnabledAt - calibrationTick, 0) : 0;
-  const calibrationChannelLabel = calibration && calibration.channelIndex !== null
-    ? getChannelDisplayName(draftSettings, calibration.channelIndex)
-    : null;
+  const channelCount = useMemo(
+    () =>
+      Math.max(
+        draftSettings?.sliderTargets.length ?? 0,
+        draftSettings?.channelNames.length ?? 0,
+        channels.length,
+        4,
+      ),
+    [
+      channels.length,
+      draftSettings?.channelNames.length,
+      draftSettings?.sliderTargets.length,
+    ],
+  );
+  const visibleError =
+    actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
+  const calibrationActionBusy =
+    busy !== null &&
+    (busy.startsWith("calibrate-") || busy.startsWith("calibrate_"));
+  const calibrationRemainingMs =
+    calibration && ["capture_min", "capture_max"].includes(calibration.step)
+      ? Math.max(
+          CALIBRATION_STEP_MS - (calibrationTick - calibration.startedAt),
+          0,
+        )
+      : 0;
+  const calibrationConfirmLockMs = calibration
+    ? Math.max(calibration.confirmEnabledAt - calibrationTick, 0)
+    : 0;
+  const calibrationChannelLabel =
+    calibration && calibration.channelIndex !== null
+      ? getChannelDisplayName(draftSettings, calibration.channelIndex)
+      : null;
 
   useEffect(() => {
     syncDocumentLanguage(currentLocale);
@@ -216,15 +299,23 @@ export default function App() {
   async function runAction(name: string, work: () => Promise<void>) {
     setBusy(name);
     setActionError(null);
-    try { await work(); }
-    catch (error) { setActionError(String(error)); }
-    finally { setBusy(null); }
+    try {
+      await work();
+    } catch (error) {
+      setActionError(String(error));
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function checkForUpdates(silent: boolean) {
     if (updateCheckingRef.current) return;
     updateCheckingRef.current = true;
-    setAppUpdate((current) => ({ ...current, checking: true, error: silent ? null : current.error }));
+    setAppUpdate((current) => ({
+      ...current,
+      checking: true,
+      error: silent ? null : current.error,
+    }));
     try {
       const available = await check();
       setAppUpdate((current) => ({
@@ -262,17 +353,28 @@ export default function App() {
       await update.downloadAndInstall((event: DownloadEvent) => {
         setAppUpdate((current) => {
           if (event.event === "Started") {
-            return { ...current, contentLength: event.data.contentLength ?? null, downloadedBytes: 0 };
+            return {
+              ...current,
+              contentLength: event.data.contentLength ?? null,
+              downloadedBytes: 0,
+            };
           }
           if (event.event === "Progress") {
-            return { ...current, downloadedBytes: current.downloadedBytes + event.data.chunkLength };
+            return {
+              ...current,
+              downloadedBytes: current.downloadedBytes + event.data.chunkLength,
+            };
           }
           return current;
         });
       });
       await relaunch();
     } catch (error) {
-      setAppUpdate((current) => ({ ...current, installing: false, error: String(error) }));
+      setAppUpdate((current) => ({
+        ...current,
+        installing: false,
+        error: String(error),
+      }));
     }
   }
 
@@ -287,28 +389,50 @@ export default function App() {
         const fallbackPort = resolveFallbackSerialPort(selected, nextPorts);
         if (!fallbackPort || fallbackPort === selected) return current;
         setIsDirty(true);
-        return { ...current, serial: { ...current.serial, comPort: fallbackPort } };
+        return {
+          ...current,
+          serial: { ...current.serial, comPort: fallbackPort },
+        };
       });
-    } catch { setSerialPorts([]); }
-    finally { if (showLoading) setLoadingPorts(false); }
+    } catch {
+      setSerialPorts([]);
+    } finally {
+      if (showLoading) setLoadingPorts(false);
+    }
   }
 
   async function refreshAudioCatalog(showLoading: boolean) {
     if (showLoading) setLoadingCatalog(true);
-    try { setAudioCatalog(await api.listAudioTargetCatalog()); }
-    catch { setAudioCatalog({ runningProcesses: [], inputDevices: [], outputDevices: [], monitorDevices: [] }); }
-    finally { if (showLoading) setLoadingCatalog(false); }
+    try {
+      setAudioCatalog(await api.listAudioTargetCatalog());
+    } catch {
+      setAudioCatalog({
+        runningProcesses: [],
+        inputDevices: [],
+        outputDevices: [],
+        monitorDevices: [],
+      });
+    } finally {
+      if (showLoading) setLoadingCatalog(false);
+    }
   }
 
   function patchSettings(updater: (current: AppSettings) => AppSettings) {
-    setDraftSettings((c) => { if (!c) return c; setIsDirty(true); return updater(c); });
+    setDraftSettings((c) => {
+      if (!c) return c;
+      setIsDirty(true);
+      return updater(c);
+    });
   }
 
   async function connectSerial() {
     if (!draftSettings?.serial.comPort) return;
     autoConnectHandledRef.current = true;
     await runAction("connect", async () => {
-      if (isDirty) { await api.saveSettings({ ...draftSettings, theme: "dark" }); setIsDirty(false); }
+      if (isDirty) {
+        await api.saveSettings({ ...draftSettings, theme: "dark" });
+        setIsDirty(false);
+      }
       await api.connectSerial();
       await runtime.refresh();
     });
@@ -316,12 +440,25 @@ export default function App() {
 
   async function disconnectSerial() {
     autoConnectHandledRef.current = true;
-    await runAction("disconnect", async () => { await api.disconnectSerial(); await runtime.refresh(); });
+    await runAction("disconnect", async () => {
+      await api.disconnectSerial();
+      await runtime.refresh();
+    });
   }
 
   async function beginAllMixerCalibration() {
     const now = Date.now();
-    setCalibration({ mode: "all", channelIndex: null, channelCount, step: "await_min", startedAt: now, confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS, result: null, batchResult: null, error: null });
+    setCalibration({
+      mode: "all",
+      channelIndex: null,
+      channelCount,
+      step: "await_min",
+      startedAt: now,
+      confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
+      result: null,
+      batchResult: null,
+      error: null,
+    });
     setCalibrationTick(now);
   }
 
@@ -344,25 +481,58 @@ export default function App() {
   async function confirmCalibrationStep() {
     if (!calibration) return;
     if (calibration.step === "await_min") {
-      await runAction(calibration.mode === "all" ? "calibrate-all" : `calibrate-start-${calibration.channelIndex}`, async () => {
-        if (calibration.mode === "all") await api.startAllMixerCalibration();
-        else if (calibration.channelIndex !== null) await api.startMixerCalibration(calibration.channelIndex);
-        setCalibration((c) => c && c.step === "await_min" ? { ...c, step: "capture_min", startedAt: Date.now(), confirmEnabledAt: Date.now(), error: null } : c);
-        setCalibrationTick(Date.now());
-      });
+      await runAction(
+        calibration.mode === "all"
+          ? "calibrate-all"
+          : `calibrate-start-${calibration.channelIndex}`,
+        async () => {
+          if (calibration.mode === "all") await api.startAllMixerCalibration();
+          else if (calibration.channelIndex !== null)
+            await api.startMixerCalibration(calibration.channelIndex);
+          setCalibration((c) =>
+            c && c.step === "await_min"
+              ? {
+                  ...c,
+                  step: "capture_min",
+                  startedAt: Date.now(),
+                  confirmEnabledAt: Date.now(),
+                  error: null,
+                }
+              : c,
+          );
+          setCalibrationTick(Date.now());
+        },
+      );
       return;
     }
     if (calibration.step === "await_max") {
-      await runAction(calibration.mode === "all" ? "calibrate-all-max" : `calibrate-max-${calibration.channelIndex}`, async () => {
-        await api.advanceMixerCalibrationStage();
-        setCalibration((c) => c && c.step === "await_max" ? { ...c, step: "capture_max", startedAt: Date.now(), confirmEnabledAt: Date.now(), error: null } : c);
-        setCalibrationTick(Date.now());
-      });
+      await runAction(
+        calibration.mode === "all"
+          ? "calibrate-all-max"
+          : `calibrate-max-${calibration.channelIndex}`,
+        async () => {
+          await api.advanceMixerCalibrationStage();
+          setCalibration((c) =>
+            c && c.step === "await_max"
+              ? {
+                  ...c,
+                  step: "capture_max",
+                  startedAt: Date.now(),
+                  confirmEnabledAt: Date.now(),
+                  error: null,
+                }
+              : c,
+          );
+          setCalibrationTick(Date.now());
+        },
+      );
     }
   }
 
   async function closeCalibration() {
-    try { await api.cancelMixerCalibration(); } catch {}
+    try {
+      await api.cancelMixerCalibration();
+    } catch {}
     setCalibration(null);
   }
 
@@ -375,7 +545,11 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-50 font-sans">
         <div className="flex flex-col items-center gap-4 animate-in fade-in duration-1000">
           <div className="relative flex items-center justify-center w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-2xl">
-            <img src="/logo.svg" alt={m.app_title()} className="w-8 h-8 animate-pulse" />
+            <img
+              src="/logo.svg"
+              alt={m.app_title()}
+              className="w-8 h-8 animate-pulse"
+            />
           </div>
           <p className="text-zinc-400 text-sm font-medium tracking-wide uppercase">
             {m.initializing_hardware()}
@@ -391,19 +565,25 @@ export default function App() {
       <aside className="w-64 border-r border-zinc-800/60 bg-zinc-950/50 flex flex-col">
         <div className="h-16 flex items-center px-6 border-b border-zinc-800/60">
           <div className="flex items-center gap-3 text-indigo-400">
-            <img src="/logo.svg" alt={m.app_logo_alt()} className="w-5 h-5 shrink-0" />
+            <img
+              src="/logo.svg"
+              alt={m.app_logo_alt()}
+              className="w-5 h-5 shrink-0"
+            />
             <h1 className="font-semibold text-lg tracking-tight text-zinc-100">
               {m.app_title()}
             </h1>
           </div>
         </div>
-        
+
         <div className="p-4 flex-1 flex flex-col gap-2">
           <button
             onClick={() => setActiveTab("mixer")}
             className={cn(
               "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
-              activeTab === "mixer" ? "bg-indigo-500/10 text-indigo-400" : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50"
+              activeTab === "mixer"
+                ? "bg-indigo-500/10 text-indigo-400"
+                : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50",
             )}
           >
             <SlidersVertical className="w-4 h-4" />
@@ -413,7 +593,9 @@ export default function App() {
             onClick={() => setActiveTab("settings")}
             className={cn(
               "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200",
-              activeTab === "settings" ? "bg-indigo-500/10 text-indigo-400" : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50"
+              activeTab === "settings"
+                ? "bg-indigo-500/10 text-indigo-400"
+                : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/50",
             )}
           >
             <Settings className="w-4 h-4" />
@@ -426,18 +608,28 @@ export default function App() {
             <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
               <span>{m.sidebar_status()}</span>
               {runtime.status?.serialConnected ? (
-                <span className="flex items-center gap-1.5 text-emerald-400"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> {m.sidebar_live()}</span>
+                <span className="flex items-center gap-1.5 text-emerald-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />{" "}
+                  {m.sidebar_live()}
+                </span>
               ) : (
-                <span className="flex items-center gap-1.5 text-rose-400"><span className="w-1.5 h-1.5 rounded-full bg-rose-400" /> {m.sidebar_offline()}</span>
+                <span className="flex items-center gap-1.5 text-rose-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />{" "}
+                  {m.sidebar_offline()}
+                </span>
               )}
             </div>
             <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
               <span>{m.sidebar_port()}</span>
-              <span className="text-zinc-300">{draftSettings.serial.comPort || m.sidebar_unset()}</span>
+              <span className="text-zinc-300">
+                {draftSettings.serial.comPort || m.sidebar_unset()}
+              </span>
             </div>
             <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
               <span>{m.sidebar_channels()}</span>
-              <span className="text-zinc-300">{m.sidebar_active_count({ count: channelCount })}</span>
+              <span className="text-zinc-300">
+                {m.sidebar_active_count({ count: channelCount })}
+              </span>
             </div>
             <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
               <span>{m.sidebar_version()}</span>
@@ -449,20 +641,30 @@ export default function App() {
             state={appUpdate}
             onInstall={() => void installUpdate()}
           />
-          
-          <Button 
+
+          <Button
             className={cn(
               "w-full gap-2 transition-all",
-              runtime.status?.serialConnected 
-                ? "bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 hover:text-rose-300 border border-rose-500/20" 
-                : "bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-300 border border-emerald-500/20"
+              runtime.status?.serialConnected
+                ? "bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 hover:text-rose-300 border border-rose-500/20"
+                : "bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-300 border border-emerald-500/20",
             )}
             variant="ghost"
             disabled={!draftSettings.serial.comPort || busy !== null}
-            onClick={() => void (runtime.status?.serialConnected ? disconnectSerial() : connectSerial())}
+            onClick={() =>
+              void (runtime.status?.serialConnected
+                ? disconnectSerial()
+                : connectSerial())
+            }
           >
-            {busy === "connect" || busy === "disconnect" ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />}
-            {runtime.status?.serialConnected ? m.device_disconnect() : m.device_connect()}
+            {busy === "connect" || busy === "disconnect" ? (
+              <LoaderCircle className="w-4 h-4 animate-spin" />
+            ) : (
+              <Power className="w-4 h-4" />
+            )}
+            {runtime.status?.serialConnected
+              ? m.device_disconnect()
+              : m.device_connect()}
           </Button>
         </div>
       </aside>
@@ -476,8 +678,12 @@ export default function App() {
                 <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 flex items-start gap-3">
                   <CircleAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
                   <div>
-                    <h4 className="text-sm font-semibold text-rose-300">{m.system_alert()}</h4>
-                    <p className="text-sm text-rose-200/70 mt-1">{visibleError}</p>
+                    <h4 className="text-sm font-semibold text-rose-300">
+                      {m.system_alert()}
+                    </h4>
+                    <p className="text-sm text-rose-200/70 mt-1">
+                      {visibleError}
+                    </p>
                   </div>
                 </div>
               )}
@@ -489,11 +695,17 @@ export default function App() {
                       <h2 className="text-2xl font-semibold tracking-tight text-white">
                         {m.channels_title()}
                       </h2>
-                      <p className="text-sm text-zinc-400 mt-1">{m.channels_description()}</p>
+                      <p className="text-sm text-zinc-400 mt-1">
+                        {m.channels_description()}
+                      </p>
                     </div>
                     <Button
                       onClick={() => void beginAllMixerCalibration()}
-                      disabled={!runtime.status?.serialConnected || busy !== null || calibration !== null}
+                      disabled={
+                        !runtime.status?.serialConnected ||
+                        busy !== null ||
+                        calibration !== null
+                      }
                       className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700"
                     >
                       <Gauge className="w-4 h-4 mr-2 text-white" />
@@ -509,16 +721,29 @@ export default function App() {
                         index={index}
                         targets={draftSettings.sliderTargets[index] ?? []}
                         channelName={draftSettings.channelNames[index] ?? ""}
-                        hasCalibration={Boolean(draftSettings.serial.mixerCalibration[index])}
-                        canRecalibrate={Boolean(runtime.status?.serialConnected) && busy === null && calibration === null}
-                        onRecalibrate={() => void beginChannelMixerCalibration(index)}
+                        hasCalibration={Boolean(
+                          draftSettings.serial.mixerCalibration[index],
+                        )}
+                        canRecalibrate={
+                          Boolean(runtime.status?.serialConnected) &&
+                          busy === null &&
+                          calibration === null
+                        }
+                        onRecalibrate={() =>
+                          void beginChannelMixerCalibration(index)
+                        }
                         catalog={audioCatalog}
                         loadingCatalog={loadingCatalog}
                         onTargetsChange={(next: AudioTarget[]) => {
                           patchSettings((current) => {
                             const sliderTargets = Array.from(
-                              { length: Math.max(current.sliderTargets.length, index + 1) },
-                              (_, ti) => current.sliderTargets[ti] ?? []
+                              {
+                                length: Math.max(
+                                  current.sliderTargets.length,
+                                  index + 1,
+                                ),
+                              },
+                              (_, ti) => current.sliderTargets[ti] ?? [],
                             );
                             sliderTargets[index] = next;
                             return { ...current, sliderTargets };
@@ -527,8 +752,13 @@ export default function App() {
                         onChannelNameChange={(nextName: string) => {
                           patchSettings((current) => {
                             const channelNames = Array.from(
-                              { length: Math.max(current.channelNames.length, index + 1) },
-                              (_, ti) => current.channelNames[ti] ?? ""
+                              {
+                                length: Math.max(
+                                  current.channelNames.length,
+                                  index + 1,
+                                ),
+                              },
+                              (_, ti) => current.channelNames[ti] ?? "",
                             );
                             channelNames[index] = nextName;
                             return { ...current, channelNames };
@@ -541,7 +771,9 @@ export default function App() {
                               return [...current, index];
                             }
                             if (!open && hasCurrent) {
-                              return current.filter((channelIndex) => channelIndex !== index);
+                              return current.filter(
+                                (channelIndex) => channelIndex !== index,
+                              );
                             }
                             return current;
                           });
@@ -558,119 +790,198 @@ export default function App() {
                     <h2 className="text-2xl font-semibold tracking-tight text-white">
                       {m.settings_title()}
                     </h2>
-                    <p className="text-sm text-zinc-400 mt-1">{m.settings_description()}</p>
+                    <p className="text-sm text-zinc-400 mt-1">
+                      {m.settings_description()}
+                    </p>
                   </div>
 
                   <div className="grid gap-6 md:grid-cols-2">
                     <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
                       <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
-                        <h3 className="font-medium text-zinc-200">{m.settings_language_section()}</h3>
+                        <h3 className="font-medium text-zinc-200">
+                          {m.settings_language_section()}
+                        </h3>
                       </div>
                       <div className="p-5 space-y-3">
-                        <Label className="text-zinc-400">{m.settings_language_label()}</Label>
+                        <Label className="text-zinc-400">
+                          {m.settings_language_label()}
+                        </Label>
                         <Select
                           value={currentLocale}
-                          onValueChange={(locale) => void handleLocaleChange(locale)}
+                          onValueChange={(locale) =>
+                            void handleLocaleChange(locale)
+                          }
                         >
                           <SelectTrigger className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-200">
                             {languageOptions.map((language) => (
-                              <SelectItem key={language.value} value={language.value}>
+                              <SelectItem
+                                key={language.value}
+                                value={language.value}
+                              >
                                 {language.label}
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
-                        <p className="text-xs text-zinc-500">
-                          {m.settings_language_description()}
-                        </p>
                       </div>
                     </div>
 
                     <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
                       <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
-                        <h3 className="font-medium text-zinc-200">{m.settings_system_behavior()}</h3>
+                        <h3 className="font-medium text-zinc-200">
+                          {m.settings_system_behavior()}
+                        </h3>
                       </div>
                       <div className="p-5 space-y-6">
-                        <SettingToggle 
+                        <SettingToggle
                           label={m.settings_launch_on_boot_label()}
                           desc={m.settings_launch_on_boot_desc()}
                           checked={draftSettings.startOnBoot}
-                          onChange={(c) => patchSettings((s) => ({ ...s, startOnBoot: c, startHiddenOnBoot: c ? s.startHiddenOnBoot : false }))}
+                          onChange={(c) =>
+                            patchSettings((s) => ({
+                              ...s,
+                              startOnBoot: c,
+                              startHiddenOnBoot: c
+                                ? s.startHiddenOnBoot
+                                : false,
+                            }))
+                          }
                         />
-                        <SettingToggle 
+                        <SettingToggle
                           label={m.settings_launch_minimized_label()}
                           desc={m.settings_launch_minimized_desc()}
                           checked={draftSettings.startHiddenOnBoot}
                           disabled={!draftSettings.startOnBoot}
-                          onChange={(c) => patchSettings((s) => ({ ...s, startHiddenOnBoot: c }))}
+                          onChange={(c) =>
+                            patchSettings((s) => ({
+                              ...s,
+                              startHiddenOnBoot: c,
+                            }))
+                          }
                         />
-                        <SettingToggle 
+                        <SettingToggle
                           label={m.settings_invert_sliders_label()}
                           desc={m.settings_invert_sliders_desc()}
                           checked={draftSettings.invertSliders}
-                          onChange={(c) => patchSettings((s) => ({ ...s, invertSliders: c }))}
+                          onChange={(c) =>
+                            patchSettings((s) => ({ ...s, invertSliders: c }))
+                          }
                         />
-                        <SettingToggle 
+                        <SettingToggle
                           label={m.settings_exponential_volume_label()}
                           desc={m.settings_exponential_volume_desc()}
                           checked={draftSettings.useExponentialVolume}
-                          onChange={(c) => patchSettings((s) => ({ ...s, useExponentialVolume: c }))}
+                          onChange={(c) =>
+                            patchSettings((s) => ({
+                              ...s,
+                              useExponentialVolume: c,
+                            }))
+                          }
                         />
                       </div>
                     </div>
 
                     <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
                       <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
-                        <h3 className="font-medium text-zinc-200">{m.settings_hardware_interface()}</h3>
+                        <h3 className="font-medium text-zinc-200">
+                          {m.settings_hardware_interface()}
+                        </h3>
                       </div>
                       <div className="p-5 space-y-6">
                         <div className="space-y-2.5">
-                          <Label className="text-zinc-400">{m.settings_communication_port()}</Label>
+                          <Label className="text-zinc-400">
+                            {m.settings_communication_port()}
+                          </Label>
                           <Select
                             value={draftSettings.serial.comPort ?? "__none__"}
-                            onValueChange={(v) => patchSettings((s) => ({ ...s, serial: { ...s.serial, comPort: v === "__none__" ? null : v } }))}
+                            onValueChange={(v) =>
+                              patchSettings((s) => ({
+                                ...s,
+                                serial: {
+                                  ...s.serial,
+                                  comPort: v === "__none__" ? null : v,
+                                },
+                              }))
+                            }
                           >
                             <SelectTrigger className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10">
                               <SelectValue
                                 placeholder={
-                                  loadingPorts ? m.settings_scanning() : m.settings_select_port()
+                                  loadingPorts
+                                    ? m.settings_scanning()
+                                    : m.settings_select_port()
                                 }
                               />
                             </SelectTrigger>
                             <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-200">
-                              <SelectItem value="__none__">{m.settings_no_port_selected()}</SelectItem>
-                              {serialPorts.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                              <SelectItem value="__none__">
+                                {m.settings_no_port_selected()}
+                              </SelectItem>
+                              {serialPorts.map((p) => (
+                                <SelectItem key={p} value={p}>
+                                  {p}
+                                </SelectItem>
+                              ))}
                             </SelectContent>
                           </Select>
                         </div>
 
                         <div className="space-y-2.5">
-                          <Label className="text-zinc-400">{m.settings_baud_rate()}</Label>
-                          <Input 
-                            type="number" 
+                          <Label className="text-zinc-400">
+                            {m.settings_baud_rate()}
+                          </Label>
+                          <Input
+                            type="number"
                             value={draftSettings.serial.baudRate}
                             className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10"
-                            onChange={(e) => patchSettings((s) => ({ ...s, serial: { ...s.serial, baudRate: Number(e.currentTarget.value) || s.serial.baudRate } }))}
+                            onChange={(e) =>
+                              patchSettings((s) => ({
+                                ...s,
+                                serial: {
+                                  ...s.serial,
+                                  baudRate:
+                                    Number(e.currentTarget.value) ||
+                                    s.serial.baudRate,
+                                },
+                              }))
+                            }
                           />
                         </div>
 
-                        <SettingToggle 
+                        <SettingToggle
                           label={m.settings_auto_reconnect_label()}
                           desc={m.settings_auto_reconnect_desc()}
                           checked={draftSettings.serial.reconnect}
-                          onChange={(c) => patchSettings((s) => ({ ...s, serial: { ...s.serial, reconnect: c } }))}
+                          onChange={(c) =>
+                            patchSettings((s) => ({
+                              ...s,
+                              serial: { ...s.serial, reconnect: c },
+                            }))
+                          }
                         />
 
                         <div className="space-y-2.5">
-                          <Label className="text-zinc-400">{m.settings_unmapped_exclusions()}</Label>
-                          <Textarea 
-                            rows={4} 
-                            value={draftSettings.excludedFromUnmapped.join("\n")}
+                          <Label className="text-zinc-400">
+                            {m.settings_unmapped_exclusions()}
+                          </Label>
+                          <Textarea
+                            rows={4}
+                            value={draftSettings.excludedFromUnmapped.join(
+                              "\n",
+                            )}
                             className="bg-zinc-950/50 border-zinc-800 text-zinc-200 resize-none"
-                            onChange={(e) => patchSettings((s) => ({ ...s, excludedFromUnmapped: e.currentTarget.value.split("\n").map(l => l.trim()).filter(Boolean) }))}
+                            onChange={(e) =>
+                              patchSettings((s) => ({
+                                ...s,
+                                excludedFromUnmapped: e.currentTarget.value
+                                  .split("\n")
+                                  .map((l) => l.trim())
+                                  .filter(Boolean),
+                              }))
+                            }
                           />
                         </div>
                       </div>
@@ -689,7 +1000,11 @@ export default function App() {
           channelLabel={calibrationChannelLabel}
           remainingSeconds={Math.ceil(calibrationRemainingMs / 1000)}
           confirmLockSeconds={Math.ceil(calibrationConfirmLockMs / 1000)}
-          confirmDisabled={calibrationActionBusy || calibrationConfirmLockMs > 0 || calibration.step === "saving"}
+          confirmDisabled={
+            calibrationActionBusy ||
+            calibrationConfirmLockMs > 0 ||
+            calibration.step === "saving"
+          }
           onConfirm={() => void confirmCalibrationStep()}
           onClose={() => void closeCalibration()}
         />
@@ -697,4 +1012,3 @@ export default function App() {
     </div>
   );
 }
-
