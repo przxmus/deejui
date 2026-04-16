@@ -136,4 +136,4 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
-          args: --bundles nsis --locked
+          args: --bundles nsis -- --locked
