@@ -1,81 +1,80 @@
-# Feature Parity: DeejNG -> deejui
+# Feature Parity: DeejNG -> Deej UI
 
-Status na dzień: `2026-04-13`
+Status date: `2026-04-13`
 
-## Macierz pokrycia
+## Coverage Matrix
 
-| Obszar | Funkcja DeejNG | Status w deejui | Weryfikacja |
+| Area | DeejNG feature | Deej UI status | Verification |
 |---|---|---|---|
-| Połączenie | Serial COM | Implemented | `cargo test --lib`, test manualny |
-| Połączenie | Auto-reconnect | Implemented | `cargo test --lib`, test manualny |
-| Protokół | Slidery `0-1023` i `0.0-1.0` | Implemented | testy parsera (Rust) |
-| Protokół | Inline mute `9999` | Implemented | testy parsera (Rust) |
-| Protokół | Przyciski `10000/10001` | Implemented | testy parsera (Rust) |
-| Protokół | Przyciski `0/1` (legacy) | Implemented | testy parsera (Rust) |
-| Audio targets | `master` | Implemented | testy service + manual |
-| Audio targets | `system` | Implemented | testy service + manual |
-| Audio targets | `process` | Implemented | testy service + manual |
-| Audio targets | `current` | Implemented | testy service + manual |
-| Audio targets | `unmapped` + exclusions | Implemented | testy service + manual |
-| Audio targets | input/output devices | Implemented (lookup po device id/name fragment) | manual |
-| Kanały | Dynamiczna liczba kanałów | Implemented | manual |
-| Kanały | Per-channel mute | Implemented | manual + command tests |
-| Przyciski | Media actions | Implemented | manual (OS media keys) |
-| Przyciski | Mute channel / global mute | Implemented | manual |
-| Persistence | `settings.json` + `profiles.json` | Implemented | testy persistence (Rust) |
+| Connection | Serial COM | Implemented | `cargo test --lib`, manual test |
+| Connection | Auto-reconnect | Implemented | `cargo test --lib`, manual test |
+| Protocol | Sliders `0-1023` and `0.0-1.0` | Implemented | Rust parser tests |
+| Protocol | Inline mute `9999` | Implemented | Rust parser tests |
+| Protocol | Buttons `10000/10001` | Implemented | Rust parser tests |
+| Protocol | Buttons `0/1` (legacy) | Implemented | Rust parser tests |
+| Audio targets | `master` | Implemented | service tests and manual test |
+| Audio targets | `system` | Implemented | service tests and manual test |
+| Audio targets | `process` | Implemented | service tests and manual test |
+| Audio targets | `current` | Implemented | service tests and manual test |
+| Audio targets | `unmapped` with exclusions | Implemented | service tests and manual test |
+| Audio targets | Input and output devices | Implemented (lookup by device id or name fragment) | manual test |
+| Channels | Dynamic channel count | Implemented | manual test |
+| Channels | Per-channel mute | Implemented | manual and command tests |
+| Buttons | Media actions | Implemented | manual test with OS media keys |
+| Buttons | Channel mute and global mute | Implemented | manual test |
+| Persistence | `settings.json` and `profiles.json` | Implemented | Rust persistence tests |
 | UI | shadcn dashboard | Implemented | `npm run build` |
-| UI | Kanały + target picker (process/device/file) + button mapping | Implemented | manual |
-| UI | Domyślny dark shadcn/ui | Implemented | `npm run build`, manual |
-| Lifecycle | Close window -> tray + destroy webview | Implemented | manual |
-| Lifecycle | Odtwarzanie okna z tray | Implemented | manual |
-| Startup | Start on boot | Implemented | manual |
-| Startup | Start hidden on boot (autostart) | Implemented | manual |
+| UI | Channels, target picker, process/device/file selection, button mapping | Implemented | manual test |
+| UI | Default dark shadcn/ui look | Implemented | `npm run build`, manual test |
+| Lifecycle | Close window -> tray and destroy webview | Implemented | manual test |
+| Lifecycle | Restore window from tray | Implemented | manual test |
+| Startup | Start on boot | Implemented | manual test |
+| Startup | Start hidden on boot | Implemented | manual test |
 
-## Co jest automatycznie testowane
+## Automated Coverage
 
 Rust (`cargo test --lib`):
 
-- krzywe głośności: normalizacja/inwersja/exponential/smoothing,
-- parser protokołu serial (raw/normalized/inline-mute/buttons),
-- persistence JSON (settings/profiles),
-- dispatch audio service (mock backend).
+- volume curves: normalization, inversion, exponential curve, smoothing,
+- serial protocol parser: raw, normalized, inline mute, buttons,
+- JSON persistence for settings and profiles,
+- audio dispatch service using the mock backend.
 
 Frontend (`npm test`):
 
-- parser i serializacja target mapping,
-- upsert button mappings.
+- target mapping parsing and serialization,
+- button mapping upsert behavior.
 
-## Checklist testów manualnych (nieautomatyzowalne)
+## Manual Test Checklist
 
-1. **Tray lifecycle i ubijanie frontendu**
-   - uruchom appkę normalnie,
-   - zamknij okno `X`,
-   - potwierdź, że proces nadal żyje w tray,
-   - potwierdź spadek użycia RAM/CPU webview po zamknięciu okna,
-   - kliknij tray i potwierdź odtworzenie okna.
+1. **Tray lifecycle and webview shutdown**
+   - start the app normally,
+   - close the window with `X`,
+   - confirm that the process is still alive in the system tray,
+   - confirm that webview RAM/CPU usage drops after closing the window,
+   - click the tray icon and confirm that the window is restored.
 
-2. **Autostart i start hidden**
-   - ustaw `Start on boot = ON`, `Start hidden on boot = OFF`,
-   - restart systemu: okno powinno się pokazać,
-   - ustaw `Start hidden on boot = ON`,
-   - restart systemu: app ma wejść do tray bez widocznego okna.
+2. **Autostart and hidden startup**
+   - set `Start on boot = ON` and `Start hidden on boot = OFF`,
+   - restart Windows and confirm that the window appears,
+   - set `Start hidden on boot = ON`,
+   - restart Windows and confirm that the app starts in the tray without a visible window.
 
 3. **Serial (Arduino/deej)**
-   - podłącz Arduino, ustaw `COM` i `baud`,
-   - sprawdź sterowanie kanałami dla ramek `0-1023`,
-   - sprawdź `9999` inline mute,
-   - sprawdź przyciski `10000/10001`,
-   - ustaw `legacy_binary` i sprawdź przyciski `0/1`.
+   - connect an Arduino and set `COM` plus `baud`,
+   - verify channel control for `0-1023` frames,
+   - verify `9999` inline mute,
+   - verify `10000/10001` buttons,
+   - set `legacy_binary` and verify `0/1` buttons.
 
-4. **Audio targety**
-   - przetestuj każdy target: `master`, `system`, app process, `current`,
-     `unmapped`, input, output,
-   - sprawdź exclusions dla `unmapped`.
+4. **Audio targets**
+   - test every target type: `master`, `system`, app process, `current`, `unmapped`, input, and output,
+   - verify exclusions for `unmapped`.
 
 5. **Buttons**
-   - media: play/pause, next, previous, stop,
-   - mute channel i global mute.
+   - test media actions: play/pause, next, previous, stop,
+   - test channel mute and global mute.
 
 6. **UI**
-   - sprawdź wszystkie zakładki UI,
-   - sprawdź target picker (procesy + wybór `.exe` z pliku).
+   - check every UI tab,
+   - check the target picker, including running processes and `.exe` file selection.

@@ -14,6 +14,6 @@ if (-not $SkipFrontendBuild) {
 npm run tauri build
 
 Write-Host ""
-Write-Host "Installer został zbudowany przez Tauri."
-Write-Host "Szukaj go w: src-tauri/target/release/bundle/"
-Write-Host "Na Windows zwykle interesuje Cię folder msi lub nsis."
+Write-Host "Installer was built by Tauri."
+Write-Host "Find it in: src-tauri/target/release/bundle/"
+Write-Host "On Windows, the msi or nsis folder is usually the relevant output."
