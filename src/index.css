@@ -95,6 +95,15 @@
     filter: blur(0.18px);
   }
 
+  .process-dropdown-scroll {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .process-dropdown-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
   @keyframes calibration-pulse {
     0% {
       filter: saturate(1) brightness(1);

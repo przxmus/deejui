@@ -209,7 +209,7 @@ function ProcessTargetSelect({
         <div
           id={dropdownId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-md border border-zinc-800 bg-zinc-900 p-1 text-xs text-zinc-300 shadow-xl shadow-black/30"
+          className="process-dropdown-scroll absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-md border border-zinc-800 bg-zinc-900 p-1 text-xs text-zinc-300 shadow-xl shadow-black/30"
         >
           <button
             type="button"
