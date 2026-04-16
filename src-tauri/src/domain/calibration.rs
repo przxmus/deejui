@@ -41,10 +41,12 @@ pub fn calibrate_mixer(min_samples: &[f32], max_samples: &[f32]) -> Option<Mixer
     let max_anchor = percentile(max_samples, 0.10);
 
     let raw_range = (max_anchor - min_anchor).clamp(0.02, 1.0);
-    let noise_gate = (min_jitter.max(max_jitter) * 0.9).clamp(0.002, 0.08);
-    let edge_snap = (noise_gate * 2.0).clamp(0.01, 0.2);
-    let min_input = (min_anchor - noise_gate * 0.5).clamp(0.0, 0.98);
-    let max_input = (max_anchor + noise_gate * 0.5).clamp(min_input + 0.02, 1.0);
+    // Keep a stronger floor for calibrated noise gating so light potentiometer
+    // jitter does not leak into volume updates right after calibration.
+    let noise_gate = (min_jitter.max(max_jitter) * 1.2).clamp(0.004, 0.1);
+    let edge_snap = (noise_gate * 2.4).clamp(0.015, 0.24);
+    let min_input = (min_anchor - noise_gate * 0.6).clamp(0.0, 0.98);
+    let max_input = (max_anchor + noise_gate * 0.6).clamp(min_input + 0.02, 1.0);
 
     Some(MixerCalibrationResult {
         profile: MixerCalibrationProfile {
@@ -74,7 +76,14 @@ pub fn map_with_calibration(input: f32, profile: &MixerCalibrationProfile, previ
         normalized = 1.0;
     }
 
-    let stability_gate = ((profile.noise_gate / denominator) * 2.5).clamp(0.012, 0.06);
+    let edge_boost = if normalized <= 0.08 || normalized >= 0.92 {
+        0.006
+    } else {
+        0.0
+    };
+    let stability_gate = (((profile.noise_gate / denominator) * 3.25).clamp(0.016, 0.09)
+        + edge_boost)
+        .clamp(0.016, 0.1);
     if (normalized - previous).abs() < stability_gate {
         previous.clamp(0.0, 1.0)
     } else {
@@ -155,6 +164,19 @@ mod tests {
 
         let output = map_with_calibration(0.78, &profile, 0.75);
         assert!((output - 0.78).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn suppresses_one_and_half_percent_mid_range_jitter() {
+        let profile = MixerCalibrationProfile {
+            min_input: 0.0,
+            max_input: 1.0,
+            noise_gate: 0.004,
+            edge_snap: 0.015,
+        };
+
+        let output = map_with_calibration(0.765, &profile, 0.75);
+        assert!((output - 0.75).abs() < f32::EPSILON);
     }
 
     #[test]
