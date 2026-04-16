@@ -363,6 +363,22 @@ export default function App() {
     setCalibrationTick(now);
   }
 
+  async function beginChannelMixerCalibration(channelIndex: number) {
+    const now = Date.now();
+    setCalibration({
+      mode: "single",
+      channelIndex,
+      channelCount: 1,
+      step: "await_min",
+      startedAt: now,
+      confirmEnabledAt: now + CALIBRATION_CONFIRM_LOCK_MS,
+      result: null,
+      batchResult: null,
+      error: null,
+    });
+    setCalibrationTick(now);
+  }
+
   async function confirmCalibrationStep() {
     if (!calibration) return;
     if (calibration.step === "await_min") {
@@ -522,6 +538,8 @@ export default function App() {
                         targets={draftSettings.sliderTargets[index] ?? []}
                         channelName={draftSettings.channelNames[index] ?? ""}
                         hasCalibration={Boolean(draftSettings.serial.mixerCalibration[index])}
+                        canRecalibrate={Boolean(runtime.status?.serialConnected) && busy === null && calibration === null}
+                        onRecalibrate={() => void beginChannelMixerCalibration(index)}
                         catalog={audioCatalog}
                         loadingCatalog={loadingCatalog}
                         onTargetsChange={(next: AudioTarget[]) => {
@@ -729,7 +747,7 @@ function SettingToggle({ label, desc, checked, disabled, onChange }: { label: st
   );
 }
 
-function ChannelModule({ channel, index, targets, channelName, hasCalibration, catalog, loadingCatalog, onTargetsChange, onChannelNameChange, onProcessTargetPickerOpenChange }: { channel: ChannelView | undefined; index: number; targets: AudioTarget[]; channelName: string; hasCalibration: boolean; catalog: AudioTargetCatalog; loadingCatalog: boolean; onTargetsChange: (targets: AudioTarget[]) => void; onChannelNameChange: (name: string) => void; onProcessTargetPickerOpenChange: (open: boolean) => void }) {
+function ChannelModule({ channel, index, targets, channelName, hasCalibration, canRecalibrate, onRecalibrate, catalog, loadingCatalog, onTargetsChange, onChannelNameChange, onProcessTargetPickerOpenChange }: { channel: ChannelView | undefined; index: number; targets: AudioTarget[]; channelName: string; hasCalibration: boolean; canRecalibrate: boolean; onRecalibrate: () => void; catalog: AudioTargetCatalog; loadingCatalog: boolean; onTargetsChange: (targets: AudioTarget[]) => void; onChannelNameChange: (name: string) => void; onProcessTargetPickerOpenChange: (open: boolean) => void }) {
   const [kind, setKind] = useState<AudioTargetKind>("process");
   const [name, setName] = useState("");
   const [showAllTargets, setShowAllTargets] = useState(false);
@@ -787,7 +805,19 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
               "placeholder:text-zinc-500 focus-visible:ring-0 focus-visible:ring-offset-0"
             )}
           />
-          {!hasCalibration && <span className="mt-1.5 w-2 h-2 rounded-full bg-amber-500 shrink-0" title="Needs Calibration" />}
+          <div className="flex items-center gap-2 shrink-0">
+            {!hasCalibration && <span className="mt-0.5 w-2 h-2 rounded-full bg-amber-500" title="Needs Calibration" />}
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 rounded-md border-zinc-700 bg-zinc-900/80 px-2 text-[11px] text-zinc-300 hover:text-zinc-100"
+              disabled={!canRecalibrate}
+              onClick={onRecalibrate}
+            >
+              <Gauge className="mr-1.5 h-3.5 w-3.5" />
+              {hasCalibration ? "Recalibrate" : "Calibrate"}
+            </Button>
+          </div>
         </div>
         <p className="text-xs text-zinc-500">{fallbackChannelName}</p>
       </div>
