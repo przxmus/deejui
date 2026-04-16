@@ -1,6 +1,6 @@
 [package]
 name = "deejui-app"
-version = "1.0.5"
+version = "1.0.6"
 description = "Very fast, ultra lightweight deej-style controller app for Windows: audio and more (including display brightness)."
 authors = ["przxmus <przxmus@icloud.com>"]
 edition = "2021"
