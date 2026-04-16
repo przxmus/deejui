@@ -26,14 +26,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build Windows release
+  prepare:
+    name: Prepare release
     runs-on: windows-latest
-    env:
-      CARGO_INCREMENTAL: 0
-      RUSTFLAGS: -C debuginfo=0
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -49,7 +47,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Rust dependencies
+      - name: Rust cache
         uses: Swatinem/rust-cache@v2.9.0
         with:
           workspaces: src-tauri -> target
@@ -65,14 +63,8 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=v$version" >> $env:GITHUB_OUTPUT
 
-      - name: Generate release notes
-        id: notes
-        shell: pwsh
-        run: |
-          node scripts/generate-release-notes.mjs "${{ steps.version.outputs.version }}" | Out-File -FilePath release-notes.md -Encoding utf8
-          "body<<RELEASE_NOTES" >> $env:GITHUB_OUTPUT
-          Get-Content release-notes.md >> $env:GITHUB_OUTPUT
-          "RELEASE_NOTES" >> $env:GITHUB_OUTPUT
+      - name: Sync Cargo.lock for bumped manifest
+        run: cargo check --manifest-path src-tauri/Cargo.toml
 
       - name: Commit and tag version
         shell: pwsh
@@ -84,6 +76,48 @@ jobs:
           git tag "${{ steps.version.outputs.tag }}"
           git push origin HEAD:${{ github.ref_name }}
           git push origin "${{ steps.version.outputs.tag }}"
+
+  build:
+    name: Build Windows release
+    needs: prepare
+    runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C debuginfo=0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2.9.0
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate release notes
+        id: notes
+        shell: pwsh
+        run: |
+          node scripts/generate-release-notes.mjs "${{ needs.prepare.outputs.version }}" | Out-File -FilePath release-notes.md -Encoding utf8
+          "body<<RELEASE_NOTES" >> $env:GITHUB_OUTPUT
+          Get-Content release-notes.md >> $env:GITHUB_OUTPUT
+          "RELEASE_NOTES" >> $env:GITHUB_OUTPUT
 
       - name: Normalize updater signing key
         id: signing_key
@@ -135,8 +169,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ steps.signing_key.outputs.private_key_base64 }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ steps.version.outputs.tag }}
-          releaseName: Deej UI ${{ steps.version.outputs.tag }}
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: Deej UI ${{ needs.prepare.outputs.tag }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
