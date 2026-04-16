@@ -39,11 +39,11 @@ jobs:
       rust: ${{ steps.filter.outputs.rust }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Detect changes
         id: filter
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4
         with:
           filters: |
             frontend:
@@ -66,10 +66,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 20
           cache: npm
@@ -91,13 +91,12 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       RUSTFLAGS: -C debuginfo=0
-      CARGO_BUILD_JOBS: 2
     defaults:
       run:
         working-directory: src-tauri
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -108,12 +107,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: windows-rust
+          cache-on-failure: true
 
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Check
-        run: cargo check
-
-      - name: Test library
-        run: cargo test --lib -- --test-threads=1
+      - name: Test
+        run: cargo test --locked --all-targets
