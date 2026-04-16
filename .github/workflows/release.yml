@@ -86,11 +86,47 @@ jobs:
           git push origin HEAD:${{ github.ref_name }}
           git push origin "${{ steps.version.outputs.tag }}"
 
+      - name: Normalize updater signing key
+        id: signing_key
+        shell: pwsh
+        env:
+          RAW_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $key = $env:RAW_TAURI_SIGNING_PRIVATE_KEY
+          if ([string]::IsNullOrWhiteSpace($key)) {
+            throw "Missing TAURI_SIGNING_PRIVATE_KEY secret."
+          }
+
+          $key = $key.Trim()
+
+          if ($key -match '\\n') {
+            $key = $key -replace '\\n', "`n"
+          }
+
+          if ($key -notmatch 'untrusted comment:' -and $key -notmatch 'trusted comment:') {
+            try {
+              $decoded = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($key)).Trim()
+              if ($decoded -match 'untrusted comment:' -and $decoded -match 'trusted comment:') {
+                $key = $decoded
+              }
+            } catch {
+              # Keep original value when it is not base64.
+            }
+          }
+
+          if ($key -notmatch 'untrusted comment:' -or $key -notmatch 'trusted comment:') {
+            throw "Invalid TAURI_SIGNING_PRIVATE_KEY format. Expected minisign private key with untrusted/trusted comment lines."
+          }
+
+          "private_key<<EOF" >> $env:GITHUB_OUTPUT
+          $key >> $env:GITHUB_OUTPUT
+          "EOF" >> $env:GITHUB_OUTPUT
+
       - name: Build installer and create draft release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ steps.signing_key.outputs.private_key }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ steps.version.outputs.tag }}
