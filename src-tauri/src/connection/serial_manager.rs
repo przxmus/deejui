@@ -22,7 +22,7 @@ impl Default for SerialConnectionConfig {
         Self {
             port_name: "COM4".to_string(),
             baud_rate: 9_600,
-            reconnect: true,
+            reconnect: false,
             reconnect_delay: Duration::from_millis(1_000),
             parse_options: ParseOptions::default(),
         }

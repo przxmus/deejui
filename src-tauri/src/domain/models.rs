@@ -146,7 +146,7 @@ impl Default for SerialSettings {
             baud_rate: 9_600,
             noise_reduction: NoiseReductionLevel::Default,
             button_value_mode: ButtonValueMode::Auto,
-            reconnect: true,
+            reconnect: false,
             mixer_calibration: Vec::new(),
         }
     }

@@ -36,7 +36,7 @@ function settingsWithSparseTargets(): AppSettings {
       baudRate: 9600,
       noiseReduction: "default",
       buttonValueMode: "auto",
-      reconnect: true,
+      reconnect: false,
       mixerCalibration: [],
     },
   };
