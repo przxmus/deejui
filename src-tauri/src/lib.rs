@@ -259,12 +259,13 @@ fn ensure_main_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         state.main_window_ready.store(false, Ordering::SeqCst);
     }
 
-    let window_result = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Deej UI")
-        .inner_size(1440.0, 810.0)
-        .min_inner_size(1152.0, 648.0)
-        .visible(false)
-        .build();
+    let window_result =
+        WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            .title("Deej UI")
+            .inner_size(1440.0, 810.0)
+            .min_inner_size(1152.0, 648.0)
+            .visible(false)
+            .build();
 
     if let Some(state) = app.try_state::<SharedAppState>() {
         state.main_window_creating.store(false, Ordering::SeqCst);
