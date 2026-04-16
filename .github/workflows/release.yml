@@ -29,6 +29,11 @@ jobs:
   release:
     name: Build Windows release
     runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: -C debuginfo=0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -48,6 +53,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          shared-key: windows-release-rust
+          cache-on-failure: true
 
       - name: Install dependencies
         run: npm ci
@@ -94,4 +101,4 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
-          args: --bundles nsis
+          args: --bundles nsis --locked

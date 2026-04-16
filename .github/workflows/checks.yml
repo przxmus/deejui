@@ -91,6 +91,8 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       RUSTFLAGS: -C debuginfo=0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     defaults:
       run:
         working-directory: src-tauri
@@ -113,5 +115,8 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Setup cargo-nextest
+        uses: taiki-e/install-action@nextest
+
       - name: Test
-        run: cargo test --locked --all-targets
+        run: cargo nextest run --locked --all-targets
