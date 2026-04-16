@@ -58,10 +58,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Refresh Cargo lockfile
-        working-directory: src-tauri
-        run: cargo generate-lockfile
-
       - name: Bump version
         id: version
         shell: pwsh
@@ -84,7 +80,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml
           git commit -m "chore(release): ${{ steps.version.outputs.tag }}"
           git tag "${{ steps.version.outputs.tag }}"
           git push origin HEAD:${{ github.ref_name }}
