@@ -85,20 +85,13 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2.9.0
         with:
-          workspaces: |
-            src-tauri -> target
-          shared-key: windows-rust
-          key: cargo-lock-${{ hashFiles('src-tauri/Cargo.lock') }}
-          add-rust-environment-hash-key: "false"
+          workspaces: src-tauri -> target
 
       - name: Check formatting
         run: cargo fmt --all -- --check
 
       - name: Setup cargo-nextest
         uses: taiki-e/install-action@nextest
-
-      - name: Sync Cargo.lock
-        run: cargo generate-lockfile --manifest-path Cargo.toml
 
       - name: Test
         run: cargo nextest run --locked --all-targets

@@ -52,11 +52,7 @@ jobs:
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2.9.0
         with:
-          workspaces: |
-            src-tauri -> target
-          shared-key: windows-rust
-          key: cargo-lock-${{ hashFiles('src-tauri/Cargo.lock') }}
-          add-rust-environment-hash-key: "false"
+          workspaces: src-tauri -> target
 
       - name: Install dependencies
         run: npm ci
@@ -68,9 +64,6 @@ jobs:
           $version = node scripts/bump-version.mjs "${{ inputs.bump }}" "${{ inputs.custom_version }}"
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=v$version" >> $env:GITHUB_OUTPUT
-
-      - name: Sync Cargo.lock with bumped version
-        run: cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
 
       - name: Generate release notes
         id: notes
