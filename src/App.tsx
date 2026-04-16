@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import {
   AppWindow,
   CircleAlert,
@@ -67,6 +70,7 @@ const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
 const TARGET_ICON_CLASS = "h-4 w-4 shrink-0 text-zinc-400";
 const CALIBRATION_STEP_MS = 5_000;
 const CALIBRATION_CONFIRM_LOCK_MS = 3_000;
+const UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 
 type CalibrationStep = "await_min" | "capture_min" | "await_max" | "capture_max" | "saving" | "done";
 type CalibrationMode = "single" | "all";
@@ -83,9 +87,27 @@ interface CalibrationState {
   error: string | null;
 }
 
+interface AppUpdateState {
+  available: Update | null;
+  checking: boolean;
+  installing: boolean;
+  downloadedBytes: number;
+  contentLength: number | null;
+  error: string | null;
+}
+
 export default function App() {
   const runtime = useRuntimeModel();
   const [activeTab, setActiveTab] = useState<"mixer" | "settings">("mixer");
+  const [appVersion, setAppVersion] = useState("0.1.0");
+  const [appUpdate, setAppUpdate] = useState<AppUpdateState>({
+    available: null,
+    checking: false,
+    installing: false,
+    downloadedBytes: 0,
+    contentLength: null,
+    error: null,
+  });
   const [draftSettings, setDraftSettings] = useState<AppSettings | null>(null);
   const [serialPorts, setSerialPorts] = useState<string[]>([]);
   const [audioCatalog, setAudioCatalog] = useState<AudioTargetCatalog>({
@@ -101,6 +123,7 @@ export default function App() {
   const [calibration, setCalibration] = useState<CalibrationState | null>(null);
   const [calibrationTick, setCalibrationTick] = useState(() => Date.now());
   const autoConnectHandledRef = useRef(false);
+  const updateCheckingRef = useRef(false);
   const refreshRuntime = runtime.refresh;
 
   useEffect(() => {
@@ -112,6 +135,13 @@ export default function App() {
   useEffect(() => {
     void refreshSerialPorts(true);
     void refreshAudioCatalog(true);
+  }, []);
+
+  useEffect(() => {
+    void getVersion().then(setAppVersion).catch(() => {});
+    void checkForUpdates(true);
+    const timer = window.setInterval(() => void checkForUpdates(true), UPDATE_CHECK_INTERVAL_MS);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -214,6 +244,61 @@ export default function App() {
     try { await work(); }
     catch (error) { setActionError(String(error)); }
     finally { setBusy(null); }
+  }
+
+  async function checkForUpdates(silent: boolean) {
+    if (updateCheckingRef.current) return;
+    updateCheckingRef.current = true;
+    setAppUpdate((current) => ({ ...current, checking: true, error: silent ? null : current.error }));
+    try {
+      const available = await check();
+      setAppUpdate((current) => ({
+        ...current,
+        available,
+        checking: false,
+        downloadedBytes: 0,
+        contentLength: null,
+        error: null,
+      }));
+    } catch (error) {
+      setAppUpdate((current) => ({
+        ...current,
+        checking: false,
+        error: silent ? null : String(error),
+      }));
+    } finally {
+      updateCheckingRef.current = false;
+    }
+  }
+
+  async function installUpdate() {
+    const update = appUpdate.available;
+    if (!update) return;
+
+    setAppUpdate((current) => ({
+      ...current,
+      installing: true,
+      downloadedBytes: 0,
+      contentLength: null,
+      error: null,
+    }));
+
+    try {
+      await update.downloadAndInstall((event: DownloadEvent) => {
+        setAppUpdate((current) => {
+          if (event.event === "Started") {
+            return { ...current, contentLength: event.data.contentLength ?? null, downloadedBytes: 0 };
+          }
+          if (event.event === "Progress") {
+            return { ...current, downloadedBytes: current.downloadedBytes + event.data.chunkLength };
+          }
+          return current;
+        });
+      });
+      await relaunch();
+    } catch (error) {
+      setAppUpdate((current) => ({ ...current, installing: false, error: String(error) }));
+    }
   }
 
   async function refreshSerialPorts(showLoading: boolean) {
@@ -355,7 +440,17 @@ export default function App() {
               <span>Channels</span>
               <span className="text-zinc-300">{channelCount} Active</span>
             </div>
+            <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
+              <span>Version</span>
+              <span className="text-zinc-300">v{appVersion}</span>
+            </div>
           </div>
+
+          <UpdatePanel
+            state={appUpdate}
+            onCheck={() => void checkForUpdates(false)}
+            onInstall={() => void installUpdate()}
+          />
           
           <Button 
             className={cn(
@@ -551,6 +646,62 @@ export default function App() {
           onConfirm={() => void confirmCalibrationStep()}
           onClose={() => void closeCalibration()}
         />
+      )}
+    </div>
+  );
+}
+
+function UpdatePanel({ state, onCheck, onInstall }: { state: AppUpdateState; onCheck: () => void; onInstall: () => void }) {
+  const progress = state.contentLength && state.contentLength > 0
+    ? Math.min(100, Math.round((state.downloadedBytes / state.contentLength) * 100))
+    : null;
+
+  if (!state.available && !state.error) {
+    return (
+      <button
+        type="button"
+        onClick={onCheck}
+        disabled={state.checking}
+        className="w-full rounded-lg border border-zinc-800 bg-zinc-950/30 px-3 py-2 text-left text-xs text-zinc-500 hover:text-zinc-300 disabled:opacity-60"
+      >
+        {state.checking ? "Checking for updates..." : "Check for updates"}
+      </button>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-zinc-800 bg-zinc-950/30 p-3 space-y-3">
+      {state.available ? (
+        <>
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-emerald-400">Update available</p>
+            <p className="text-xs text-zinc-500">Version v{state.available.version}</p>
+          </div>
+          {state.installing && (
+            <div className="space-y-1.5">
+              <div className="h-1.5 overflow-hidden rounded-full bg-zinc-900">
+                <div className="h-full bg-emerald-500 transition-all" style={{ width: `${progress ?? 8}%` }} />
+              </div>
+              <p className="text-[11px] text-zinc-500">{progress === null ? "Installing update..." : `Downloading ${progress}%`}</p>
+            </div>
+          )}
+          <Button
+            className="w-full bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-300 border border-emerald-500/20"
+            variant="ghost"
+            disabled={state.installing}
+            onClick={onInstall}
+          >
+            {state.installing ? "Updating..." : "Update now"}
+          </Button>
+        </>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-rose-400">Update check failed</p>
+          <p className="text-[11px] text-zinc-500 line-clamp-3">{state.error}</p>
+          <button type="button" onClick={onCheck} className="text-xs text-zinc-300 hover:text-white">
+            Try again
+          </button>
+        </div>
       )}
     </div>
   );
