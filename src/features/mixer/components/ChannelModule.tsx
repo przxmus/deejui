@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, Gauge, Trash2, Upload } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { AppWindow, Check, ChevronDown, Gauge, Trash2, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -110,56 +110,153 @@ function ProcessTargetSelect({
   onNameChange: (value: string) => void;
   onOpenChange: (open: boolean) => void;
 }) {
-  const selectValue = name || "__none__";
+  const [open, setOpen] = useState(false);
+  const dropdownId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const hasSelectedProcessOption =
     name.length > 0 &&
     availableProcesses.some((process) => process.processName === name);
+  const selectedLabel = selectedProcess?.windowTitle ?? name;
+  const placeholder = loadingCatalog
+    ? m.target_loading()
+    : m.target_process_placeholder();
+
+  function setDropdownOpen(nextOpen: boolean) {
+    setOpen(nextOpen);
+    onOpenChange(nextOpen);
+  }
+
+  function selectProcess(processName: string) {
+    onNameChange(processName);
+    setDropdownOpen(false);
+  }
+
+  useEffect(() => {
+    if (!open) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target;
+      if (target instanceof Node && !rootRef.current?.contains(target)) {
+        setDropdownOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setDropdownOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  useEffect(
+    () => () => {
+      onOpenChange(false);
+    },
+    [onOpenChange],
+  );
 
   return (
-    <div className="relative flex-1 min-w-0">
-      {name && selectedProcess ? (
-        <span className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2">
-          <ProcessOptionIcon iconDataUrl={selectedProcess.iconDataUrl} />
-        </span>
-      ) : null}
-      <select
-        value={selectValue}
+    <div ref={rootRef} className="relative flex-1 min-w-0">
+      <button
+        type="button"
         aria-label={m.target_select_process()}
+        aria-controls={dropdownId}
+        aria-expanded={open}
+        aria-haspopup="listbox"
         className={cn(
-          "h-9 w-full min-w-0 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs text-zinc-300 outline-none",
-          "focus:ring-2 focus:ring-zinc-700 focus:ring-offset-2 focus:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:opacity-50",
-          name && selectedProcess ? "pl-9" : "",
+          "flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-left text-xs text-zinc-300 outline-none",
+          "focus:ring-2 focus:ring-zinc-700 focus:ring-offset-2 focus:ring-offset-zinc-950",
         )}
-        onPointerDown={() => onOpenChange(true)}
-        onFocus={() => onOpenChange(true)}
-        onBlur={() => onOpenChange(false)}
+        onClick={() => setDropdownOpen(!open)}
         onKeyDown={(event) => {
-          if (event.key === "Escape" || event.key === "Enter") {
-            onOpenChange(false);
+          if (
+            event.key === "ArrowDown" ||
+            event.key === "Enter" ||
+            event.key === " "
+          ) {
+            event.preventDefault();
+            setDropdownOpen(true);
           }
         }}
-        onChange={(event) => {
-          onNameChange(
-            event.currentTarget.value === "__none__" ? "" : event.currentTarget.value,
-          );
-          onOpenChange(false);
-        }}
       >
-        <option value="__none__">
-          {loadingCatalog ? m.target_loading() : m.target_select_process()}
-        </option>
-        {name && !hasSelectedProcessOption ? (
-          <option value={name}>{selectedProcess?.windowTitle ?? name}</option>
-        ) : null}
-        {availableProcesses.map((process) => (
-          <option
-            key={`${process.processName}-${process.windowTitle}`}
-            value={process.processName}
+        <span className="shrink-0">
+          <ProcessOptionIcon iconDataUrl={selectedProcess?.iconDataUrl ?? null} />
+        </span>
+        <span
+          className={cn(
+            "block min-w-0 flex-1 truncate",
+            name ? "text-zinc-300" : "text-zinc-500",
+          )}
+        >
+          {name ? selectedLabel : placeholder}
+        </span>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 shrink-0 text-zinc-500 transition-transform",
+            open ? "rotate-180" : "",
+          )}
+        />
+      </button>
+
+      {open && (
+        <div
+          id={dropdownId}
+          role="listbox"
+          className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-md border border-zinc-800 bg-zinc-900 p-1 text-xs text-zinc-300 shadow-xl shadow-black/30"
+        >
+          <button
+            type="button"
+            role="option"
+            aria-selected={!name}
+            className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left text-zinc-400 outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
+            onClick={() => selectProcess("")}
           >
-            {process.windowTitle}
-          </option>
-        ))}
-      </select>
+            <AppWindow className={TARGET_ICON_CLASS} />
+            <span className="block min-w-0 flex-1 truncate">
+              {loadingCatalog ? m.target_loading() : m.target_select_process()}
+            </span>
+            {!name && <Check className="h-4 w-4 shrink-0 text-indigo-400" />}
+          </button>
+
+          {name && !hasSelectedProcessOption ? (
+            <button
+              type="button"
+              role="option"
+              aria-selected
+              className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
+              onClick={() => selectProcess(name)}
+            >
+              <ProcessOptionIcon iconDataUrl={selectedProcess?.iconDataUrl ?? null} />
+              <span className="block min-w-0 flex-1 truncate">{selectedLabel}</span>
+              <Check className="h-4 w-4 shrink-0 text-indigo-400" />
+            </button>
+          ) : null}
+
+          {availableProcesses.map((process) => (
+            <button
+              key={`${process.processName}-${process.windowTitle}`}
+              type="button"
+              role="option"
+              aria-selected={process.processName === name}
+              className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
+              onClick={() => selectProcess(process.processName)}
+            >
+              <ProcessOptionIcon iconDataUrl={process.iconDataUrl} />
+              <span className="block min-w-0 flex-1 truncate">{process.windowTitle}</span>
+              {process.processName === name && (
+                <Check className="h-4 w-4 shrink-0 text-indigo-400" />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -240,8 +337,8 @@ export function ChannelModule({
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div className="group rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
-        <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-1">
+      <div className="group rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-visible transition-colors hover:border-zinc-700/60">
+        <div className="p-5 rounded-t-2xl border-b border-zinc-800/60 bg-zinc-900/50 space-y-1">
           <div className="flex items-start justify-between gap-4">
             <Input
               value={channelName}
@@ -378,7 +475,7 @@ export function ChannelModule({
           </div>
         </div>
 
-        <div className="p-4 bg-zinc-950/50 border-t border-zinc-800/60">
+        <div className="p-4 rounded-b-2xl bg-zinc-950/50 border-t border-zinc-800/60">
           <div className="flex gap-2">
             <Select value={kind} onValueChange={(value) => setKind(value as AudioTargetKind)}>
               <SelectTrigger className="w-40 shrink-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
