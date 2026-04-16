@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "typecheck": "tsc --noEmit",
     "build:installer": "npm run tauri build",
     "build:installer:windows": "powershell -ExecutionPolicy Bypass -File scripts/build-installer.ps1",
     "test": "vitest run",
