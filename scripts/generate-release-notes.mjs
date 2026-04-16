@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { formatReleaseNotes } from "./release-notes.mjs";
 
 function git(command) {
   return execSync(`git ${command}`, { encoding: "utf8" }).trim();
@@ -26,30 +27,4 @@ const commits = raw
   })
   .filter((commit) => !/^chore\(release\):/.test(commit.subject));
 
-const lines = [
-  `## Deej UI v${currentVersion}`,
-  "",
-  previousTag ? `Changes since \`${previousTag}\`.` : "Initial public release notes.",
-  "",
-  "## Changes",
-  "",
-];
-
-if (commits.length === 0) {
-  lines.push("- Maintenance release.");
-} else {
-  for (const commit of commits) {
-    lines.push(`- ${commit.subject} (${commit.hash.slice(0, 7)})`);
-    if (commit.body) {
-      const bodyLine = commit.body
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)[0];
-      if (bodyLine) {
-        lines.push(`  ${bodyLine}`);
-      }
-    }
-  }
-}
-
-console.log(lines.join("\n"));
+console.log(formatReleaseNotes(currentVersion, previousTag, commits));
