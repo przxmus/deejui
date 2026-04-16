@@ -72,6 +72,8 @@ const TARGET_ICON_CLASS = "h-4 w-4 shrink-0 text-zinc-400";
 const CALIBRATION_STEP_MS = 5_000;
 const CALIBRATION_CONFIRM_LOCK_MS = 3_000;
 const UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+const AUDIO_CATALOG_POLL_INTERVAL_MS = 10_000;
+const AUDIO_CATALOG_FAST_POLL_INTERVAL_MS = 1_500;
 
 type CalibrationStep = "await_min" | "capture_min" | "await_max" | "capture_max" | "saving" | "done";
 type CalibrationMode = "single" | "all";
@@ -119,6 +121,8 @@ export default function App() {
   });
   const [loadingPorts, setLoadingPorts] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [openProcessTargetPickerChannels, setOpenProcessTargetPickerChannels] =
+    useState<number[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
@@ -154,9 +158,16 @@ export default function App() {
   useEffect(() => {
     if (activeTab !== "mixer") return;
     void refreshAudioCatalog(false);
-    const timer = window.setInterval(() => void refreshAudioCatalog(false), 30000);
+    const pollIntervalMs =
+      openProcessTargetPickerChannels.length > 0
+        ? AUDIO_CATALOG_FAST_POLL_INTERVAL_MS
+        : AUDIO_CATALOG_POLL_INTERVAL_MS;
+    const timer = window.setInterval(
+      () => void refreshAudioCatalog(false),
+      pollIntervalMs,
+    );
     return () => window.clearInterval(timer);
-  }, [activeTab]);
+  }, [activeTab, openProcessTargetPickerChannels.length]);
 
   useEffect(() => {
     if (!draftSettings || !isDirty) return;
@@ -533,6 +544,18 @@ export default function App() {
                             return { ...current, channelNames };
                           });
                         }}
+                        onProcessTargetPickerOpenChange={(open: boolean) => {
+                          setOpenProcessTargetPickerChannels((current) => {
+                            const hasCurrent = current.includes(index);
+                            if (open && !hasCurrent) {
+                              return [...current, index];
+                            }
+                            if (!open && hasCurrent) {
+                              return current.filter((channelIndex) => channelIndex !== index);
+                            }
+                            return current;
+                          });
+                        }}
                       />
                     ))}
                   </div>
@@ -706,10 +729,11 @@ function SettingToggle({ label, desc, checked, disabled, onChange }: { label: st
   );
 }
 
-function ChannelModule({ channel, index, targets, channelName, hasCalibration, catalog, loadingCatalog, onTargetsChange, onChannelNameChange }: { channel: ChannelView | undefined; index: number; targets: AudioTarget[]; channelName: string; hasCalibration: boolean; catalog: AudioTargetCatalog; loadingCatalog: boolean; onTargetsChange: (targets: AudioTarget[]) => void; onChannelNameChange: (name: string) => void }) {
+function ChannelModule({ channel, index, targets, channelName, hasCalibration, catalog, loadingCatalog, onTargetsChange, onChannelNameChange, onProcessTargetPickerOpenChange }: { channel: ChannelView | undefined; index: number; targets: AudioTarget[]; channelName: string; hasCalibration: boolean; catalog: AudioTargetCatalog; loadingCatalog: boolean; onTargetsChange: (targets: AudioTarget[]) => void; onChannelNameChange: (name: string) => void; onProcessTargetPickerOpenChange: (open: boolean) => void }) {
   const [kind, setKind] = useState<AudioTargetKind>("process");
   const [name, setName] = useState("");
   const [showAllTargets, setShowAllTargets] = useState(false);
+  const [isProcessSelectOpen, setIsProcessSelectOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const kindNeedsName = ["process", "input_device", "output_device", "monitor"].includes(kind);
@@ -731,6 +755,16 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
   );
   const collapsibleTargets = indexedTargets.length > 5;
   const visibleTargets = showAllTargets ? indexedTargets : indexedTargets.slice(0, 5);
+
+  useEffect(() => {
+    onProcessTargetPickerOpenChange(kind === "process" && isProcessSelectOpen);
+  }, [isProcessSelectOpen, kind, onProcessTargetPickerOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onProcessTargetPickerOpenChange(false);
+    };
+  }, [onProcessTargetPickerOpenChange]);
 
   function addTarget() {
     if (!canAdd) return;
@@ -830,7 +864,11 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
           <div className="flex-1 min-w-0 flex gap-2">
             {kind === "process" ? (
               <div className="flex-1 min-w-0">
-                <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
+                <Select
+                  value={name || "__none__"}
+                  onValueChange={(v) => setName(v === "__none__" ? "" : v)}
+                  onOpenChange={setIsProcessSelectOpen}
+                >
                   <SelectTrigger className="w-full min-w-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
                     {name && selectedProcess ? (
                       <div className="flex min-w-0 items-center gap-2 overflow-hidden">
