@@ -39,6 +39,12 @@ Anyone who wants a dedicated hardware mixer for Windows without turning it into 
 4. Calibrate the channels if needed.
 5. Optional: enable start on boot or hidden startup.
 
+## Build Your Own
+
+If you want to build your own deej mixer hardware, start here:
+
+- [Build your own deej mixer](https://github.com/omriharel/deej?tab=readme-ov-file#build-your-own)
+
 ## For Developers
 
 ```bash
