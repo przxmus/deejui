@@ -139,10 +139,10 @@ function ProcessTargetSelect({
               value={process.processName}
               className="text-xs"
             >
-              <div className="flex min-w-0 items-center gap-2">
+              <span className="flex min-w-0 items-center gap-2">
                 <ProcessOptionIcon iconDataUrl={process.iconDataUrl} />
                 <span className="block min-w-0 truncate">{process.windowTitle}</span>
-              </div>
+              </span>
             </SelectItem>
           ))}
         </SelectContent>
