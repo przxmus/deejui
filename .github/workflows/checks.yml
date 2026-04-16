@@ -117,5 +117,8 @@ jobs:
       - name: Setup cargo-nextest
         uses: taiki-e/install-action@nextest
 
+      - name: Refresh Cargo lockfile
+        run: cargo generate-lockfile
+
       - name: Test
         run: cargo nextest run --locked --all-targets
