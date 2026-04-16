@@ -219,7 +219,7 @@ export function ChannelModule({
   return (
     <TooltipProvider delayDuration={250}>
       <div className="group rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
-        <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-2">
+        <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-1">
           <div className="flex items-start justify-between gap-4">
             <Input
               value={channelName}
