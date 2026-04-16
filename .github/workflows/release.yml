@@ -54,7 +54,6 @@ jobs:
         with:
           workspaces: src-tauri -> target
           shared-key: windows-release-rust
-          cache-on-failure: true
 
       - name: Install dependencies
         run: npm ci

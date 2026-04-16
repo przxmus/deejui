@@ -110,7 +110,6 @@ jobs:
         with:
           workspaces: src-tauri -> target
           shared-key: windows-rust
-          cache-on-failure: true
 
       - name: Check formatting
         run: cargo fmt --all -- --check
