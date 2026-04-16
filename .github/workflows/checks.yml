@@ -120,5 +120,8 @@ jobs:
       - name: Setup cargo-nextest
         uses: taiki-e/install-action@nextest
 
+      - name: Sync Cargo.lock
+        run: cargo generate-lockfile --manifest-path Cargo.toml
+
       - name: Test
         run: cargo nextest run --locked --all-targets
