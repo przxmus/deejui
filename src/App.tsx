@@ -552,7 +552,7 @@ export default function App() {
                       <div className="p-5 space-y-6">
                         <SettingToggle 
                           label="Launch on System Boot" 
-                          desc="Automatically start DeeJ UI when you log in." 
+                          desc="Automatically start Deej UI when you log in." 
                           checked={draftSettings.startOnBoot}
                           onChange={(c) => patchSettings((s) => ({ ...s, startOnBoot: c, startHiddenOnBoot: c ? s.startHiddenOnBoot : false }))}
                         />

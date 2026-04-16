@@ -2,7 +2,24 @@
   "name": "deejui-app",
   "private": true,
   "version": "1.0.0",
-  "license": "SEE LICENSE IN LICENSE",
+  "description": "Very fast, ultra lightweight alternative for deej that is less buggy than original and also lighter than DeejNG. Only for Windows (ATM).",
+  "author": "przxmus <przxmus@icloud.com>",
+  "license": "Non-commercial",
+  "homepage": "https://github.com/przxmus/deejui",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/przxmus/deejui.git"
+  },
+  "bugs": {
+    "url": "https://github.com/przxmus/deejui/issues"
+  },
+  "keywords": [
+    "deej",
+    "windows",
+    "mixer",
+    "tauri",
+    "audio"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite",
