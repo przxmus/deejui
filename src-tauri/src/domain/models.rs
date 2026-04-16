@@ -53,6 +53,7 @@ pub enum AudioTargetKind {
     Unmapped,
     InputDevice,
     OutputDevice,
+    Monitor,
     Master,
     Microphone,
 }

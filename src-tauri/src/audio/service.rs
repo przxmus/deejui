@@ -49,6 +49,14 @@ impl<B: AudioBackend> AudioService<B> {
                     self.backend
                         .set_output_device_volume(&target.name, level, muted)?
                 }
+                AudioTargetKind::Monitor => self.backend.set_monitor_brightness(
+                    &target.name,
+                    if muted {
+                        0
+                    } else {
+                        (level.clamp(0.0, 1.0) * 100.0).round() as u32
+                    },
+                )?,
             }
         }
         Ok(())
@@ -101,6 +109,10 @@ impl<B: AudioBackend> AudioService<B> {
     ) -> AudioBackendResult<Vec<crate::audio::backend::AudioDevice>> {
         self.backend.list_output_devices()
     }
+
+    pub fn list_monitors(&self) -> AudioBackendResult<Vec<crate::audio::backend::MonitorDevice>> {
+        self.backend.list_monitors()
+    }
 }
 
 #[cfg(test)]
@@ -147,6 +159,10 @@ mod tests {
                 kind: AudioTargetKind::OutputDevice,
                 name: "Headphones".to_string(),
             },
+            AudioTarget {
+                kind: AudioTargetKind::Monitor,
+                name: "monitor-1".to_string(),
+            },
         ];
 
         service
@@ -168,6 +184,7 @@ mod tests {
             0.42,
             false
         )));
+        assert!(calls.contains(&MockCall::Monitor("monitor-1".to_string(), 42)));
         assert!(calls
             .iter()
             .any(|call| matches!(call, MockCall::Unmapped(_, _, mapped, excluded) if mapped.contains("discord.exe") && excluded.contains("explorer.exe"))));

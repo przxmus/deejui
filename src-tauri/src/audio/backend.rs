@@ -10,6 +10,13 @@ pub struct AudioDevice {
     pub name: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorDevice {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioBackendError {
     Unsupported(String),
@@ -62,6 +69,8 @@ pub trait AudioBackend: Send + Sync + 'static {
     fn list_running_processes(&self) -> AudioBackendResult<Vec<String>>;
     fn list_input_devices(&self) -> AudioBackendResult<Vec<AudioDevice>>;
     fn list_output_devices(&self) -> AudioBackendResult<Vec<AudioDevice>>;
+    fn list_monitors(&self) -> AudioBackendResult<Vec<MonitorDevice>>;
+    fn set_monitor_brightness(&self, monitor_id: &str, brightness: u32) -> AudioBackendResult<()>;
 
     fn trigger_media_action(&self, action: ButtonAction) -> AudioBackendResult<()>;
 }

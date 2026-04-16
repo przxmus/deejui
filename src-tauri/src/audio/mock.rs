@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use crate::audio::backend::{AudioBackend, AudioBackendResult, AudioDevice};
+use crate::audio::backend::{AudioBackend, AudioBackendResult, AudioDevice, MonitorDevice};
 use crate::domain::models::ButtonAction;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -13,6 +13,7 @@ pub enum MockCall {
     Unmapped(f32, bool, HashSet<String>, HashSet<String>),
     InputDevice(String, f32, bool),
     OutputDevice(String, f32, bool),
+    Monitor(String, u32),
     Media(ButtonAction),
 }
 
@@ -113,6 +114,18 @@ impl AudioBackend for MockAudioBackend {
             id: "output-1".to_string(),
             name: "Headphones".to_string(),
         }])
+    }
+
+    fn list_monitors(&self) -> AudioBackendResult<Vec<MonitorDevice>> {
+        Ok(vec![MonitorDevice {
+            id: "monitor-1".to_string(),
+            name: "Monitor 1".to_string(),
+        }])
+    }
+
+    fn set_monitor_brightness(&self, monitor_id: &str, brightness: u32) -> AudioBackendResult<()> {
+        self.push(MockCall::Monitor(monitor_id.to_string(), brightness));
+        Ok(())
     }
 
     fn trigger_media_action(&self, action: ButtonAction) -> AudioBackendResult<()> {

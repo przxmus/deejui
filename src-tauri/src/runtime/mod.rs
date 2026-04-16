@@ -8,7 +8,7 @@ use tauri_plugin_autostart::ManagerExt;
 use tokio::sync::broadcast::error::TryRecvError;
 use tokio::sync::{broadcast, Mutex, RwLock};
 
-use crate::audio::backend::AudioDevice;
+use crate::audio::backend::{AudioDevice, MonitorDevice};
 use crate::audio::service::AudioService;
 #[cfg(windows)]
 use crate::audio::windows_backend::WindowsAudioBackend;
@@ -64,6 +64,7 @@ pub struct AudioTargetCatalog {
     pub running_processes: Vec<ProcessCatalogItem>,
     pub input_devices: Vec<AudioDevice>,
     pub output_devices: Vec<AudioDevice>,
+    pub monitor_devices: Vec<MonitorDevice>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -499,11 +500,19 @@ impl<R: Runtime> RuntimeState<R> {
                 Vec::new()
             }
         };
+        let monitor_devices = match self.audio_service.list_monitors() {
+            Ok(devices) => devices,
+            Err(err) => {
+                tauri_plugin_log::log::warn!("monitor list failed: {err}");
+                Vec::new()
+            }
+        };
 
         let snapshot = AudioTargetCatalog {
             running_processes,
             input_devices,
             output_devices,
+            monitor_devices,
         };
         self.audio_catalog_cache
             .lock()
