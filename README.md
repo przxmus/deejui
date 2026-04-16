@@ -31,7 +31,7 @@ Deej UI turns a physical slider board into an easy Windows volume controller. It
 
 ## Who It's For
 
-Anyone who wants a dedicated hardware mixer for Windows without turning it into another complicated audio tool.
+Anyone who is pissed off by the buggy original deej software but doesn’t want to use DeejNG because it’s heavy and has a bad UI (imo).
 
 ## Getting Started
 
