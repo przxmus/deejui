@@ -5,9 +5,14 @@ use std::path::Path;
 use std::process::Command;
 
 use windows::core::HRESULT;
-use windows::core::{Error as WinError, Interface, PWSTR};
+use windows::core::{Error as WinError, Interface, BOOL, PWSTR};
+use windows::Win32::Devices::Display::{
+    DestroyPhysicalMonitor, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
+    GetPhysicalMonitorsFromHMONITOR, SetMonitorBrightness, PHYSICAL_MONITOR,
+};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, RPC_E_CHANGED_MODE, S_OK};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, LPARAM, RECT, RPC_E_CHANGED_MODE, S_OK};
+use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     eCapture, eMultimedia, eRender, IAudioSessionControl, IAudioSessionControl2,
@@ -28,7 +33,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use crate::audio::backend::{AudioBackend, AudioBackendError, AudioBackendResult, AudioDevice};
+use crate::audio::backend::{
+    AudioBackend, AudioBackendError, AudioBackendResult, AudioDevice, MonitorDevice,
+};
 use crate::domain::models::ButtonAction;
 
 #[cfg(windows)]
@@ -343,6 +350,63 @@ impl AudioBackend for WindowsAudioBackend {
         self.with_com_context(|| list_devices(self, false))
     }
 
+    fn list_monitors(&self) -> AudioBackendResult<Vec<MonitorDevice>> {
+        let mut monitors = Vec::new();
+        for_each_physical_monitor(|hmonitor, index, monitor| {
+            let mut min = 0u32;
+            let mut current = 0u32;
+            let mut max = 0u32;
+            let can_read = unsafe {
+                GetMonitorBrightness(monitor.hPhysicalMonitor, &mut min, &mut current, &mut max)
+                    != 0
+            };
+            if !can_read {
+                return Ok(());
+            }
+
+            let id = monitor_identifier(hmonitor, index);
+            let name = physical_monitor_description(monitor);
+            monitors.push(MonitorDevice { id, name });
+            Ok(())
+        })?;
+        Ok(monitors)
+    }
+
+    fn set_monitor_brightness(&self, monitor_id: &str, brightness: u32) -> AudioBackendResult<()> {
+        let clamped = brightness.min(100);
+        let mut applied = false;
+        let requested = monitor_id.trim().to_ascii_lowercase();
+
+        for_each_physical_monitor(|hmonitor, index, monitor| {
+            if applied {
+                return Ok(());
+            }
+
+            let current_id = monitor_identifier(hmonitor, index);
+            let should_apply = requested.is_empty() || current_id.eq_ignore_ascii_case(&requested);
+            if !should_apply {
+                return Ok(());
+            }
+
+            let ok = unsafe { SetMonitorBrightness(monitor.hPhysicalMonitor, clamped) != 0 };
+            if !ok {
+                return Err(AudioBackendError::OperationFailed(
+                    "unable to set monitor brightness".to_string(),
+                ));
+            }
+            applied = true;
+            Ok(())
+        })?;
+
+        if applied {
+            Ok(())
+        } else {
+            Err(AudioBackendError::OperationFailed(format!(
+                "monitor not found or unsupported: {monitor_id}"
+            )))
+        }
+    }
+
     fn trigger_media_action(&self, action: ButtonAction) -> AudioBackendResult<()> {
         let Some(vk) = media_virtual_key(action) else {
             return Ok(());
@@ -362,6 +426,90 @@ fn media_virtual_key(action: ButtonAction) -> Option<u8> {
         ButtonAction::MediaPrevious => Some(VK_MEDIA_PREV_TRACK.0 as u8),
         ButtonAction::MediaStop => Some(VK_MEDIA_STOP.0 as u8),
         _ => None,
+    }
+}
+
+fn list_display_monitors() -> AudioBackendResult<Vec<HMONITOR>> {
+    unsafe extern "system" fn callback(
+        hmonitor: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        let monitors = &mut *(lparam.0 as *mut Vec<HMONITOR>);
+        monitors.push(hmonitor);
+        BOOL(1)
+    }
+
+    let mut monitors = Vec::new();
+    unsafe {
+        let success = EnumDisplayMonitors(
+            None,
+            None,
+            Some(callback),
+            LPARAM((&mut monitors as *mut Vec<HMONITOR>) as isize),
+        );
+        if !success.as_bool() {
+            return Err(AudioBackendError::OperationFailed(
+                "display monitor enumeration failed".to_string(),
+            ));
+        }
+    }
+    Ok(monitors)
+}
+
+fn for_each_physical_monitor(
+    mut apply: impl FnMut(HMONITOR, usize, &PHYSICAL_MONITOR) -> AudioBackendResult<()>,
+) -> AudioBackendResult<()> {
+    let monitors = list_display_monitors()?;
+    for hmonitor in monitors {
+        let mut count = 0u32;
+        unsafe {
+            GetNumberOfPhysicalMonitorsFromHMONITOR(hmonitor, &mut count)
+                .map_err(windows_error_to_backend)?;
+        }
+        if count == 0 {
+            continue;
+        }
+
+        let mut physical = vec![PHYSICAL_MONITOR::default(); count as usize];
+        unsafe {
+            GetPhysicalMonitorsFromHMONITOR(hmonitor, &mut physical)
+                .map_err(windows_error_to_backend)?;
+        }
+
+        for (index, monitor) in physical.iter().enumerate() {
+            if let Err(err) = apply(hmonitor, index, monitor) {
+                cleanup_physical_monitors(&physical);
+                return Err(err);
+            }
+        }
+
+        cleanup_physical_monitors(&physical);
+    }
+    Ok(())
+}
+
+fn cleanup_physical_monitors(monitors: &[PHYSICAL_MONITOR]) {
+    for monitor in monitors {
+        unsafe {
+            let _ = DestroyPhysicalMonitor(monitor.hPhysicalMonitor);
+        }
+    }
+}
+
+fn monitor_identifier(hmonitor: HMONITOR, index: usize) -> String {
+    format!("hmonitor:{:x}:{index}", hmonitor.0 as usize)
+}
+
+fn physical_monitor_description(monitor: &PHYSICAL_MONITOR) -> String {
+    let wide = unsafe { std::ptr::addr_of!(monitor.szPhysicalMonitorDescription).read_unaligned() };
+    let end = wide.iter().position(|ch| *ch == 0).unwrap_or(wide.len());
+    let text = String::from_utf16_lossy(&wide[..end]).trim().to_string();
+    if text.is_empty() {
+        "Display".to_string()
+    } else {
+        text
     }
 }
 
