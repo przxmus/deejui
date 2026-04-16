@@ -64,6 +64,7 @@ const TARGET_KIND_OPTIONS: { value: AudioTargetKind; label: string }[] = [
   { value: "unmapped", label: "Unmapped apps" },
   { value: "input_device", label: "Input device" },
   { value: "output_device", label: "Output device" },
+  { value: "monitor", label: "Display brightness" },
   { value: "microphone", label: "Microphone" },
 ];
 
@@ -114,6 +115,7 @@ export default function App() {
     runningProcesses: [],
     inputDevices: [],
     outputDevices: [],
+    monitorDevices: [],
   });
   const [loadingPorts, setLoadingPorts] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
@@ -321,7 +323,7 @@ export default function App() {
   async function refreshAudioCatalog(showLoading: boolean) {
     if (showLoading) setLoadingCatalog(true);
     try { setAudioCatalog(await api.listAudioTargetCatalog()); }
-    catch { setAudioCatalog({ runningProcesses: [], inputDevices: [], outputDevices: [] }); }
+    catch { setAudioCatalog({ runningProcesses: [], inputDevices: [], outputDevices: [], monitorDevices: [] }); }
     finally { if (showLoading) setLoadingCatalog(false); }
   }
 
@@ -710,7 +712,7 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
   const [showAllTargets, setShowAllTargets] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const kindNeedsName = ["process", "input_device", "output_device"].includes(kind);
+  const kindNeedsName = ["process", "input_device", "output_device", "monitor"].includes(kind);
   const normalizedName = name.trim();
   const isDuplicateProcess = kind === "process" && normalizedName.length > 0 && isProcessTargetAssigned(targets, normalizedName);
   const canAdd = (!kindNeedsName || normalizedName.length > 0) && !isDuplicateProcess;
@@ -787,7 +789,11 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
                     <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
                       <TargetIcon target={t} catalog={catalog} />
                     </div>
-                    <span className="text-sm text-zinc-300 truncate font-medium">{audioTargetLabel(t)}</span>
+                    <span className="text-sm text-zinc-300 truncate font-medium">
+                      {t.kind === "monitor"
+                        ? (catalog.monitorDevices.find((device) => device.id === t.name)?.name ?? "Display")
+                        : audioTargetLabel(t)}
+                    </span>
                   </div>
                   <button onClick={() => onTargetsChange(targets.filter((_: any, idx: number) => idx !== originalIndex))} className="p-1.5 text-zinc-600 hover:text-rose-400 transition-colors opacity-0 group-hover:opacity-100">
                     <Trash2 className="w-4 h-4" />
@@ -862,6 +868,20 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
                   </SelectContent>
                 </Select>
               </div>
+            ) : kind === "monitor" ? (
+              <div className="flex-1 min-w-0">
+                <Select value={name || "__none__"} onValueChange={(v) => setName(v === "__none__" ? "" : v)}>
+                  <SelectTrigger className="w-full min-w-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
+                    <SelectValue placeholder="Display..." />
+                  </SelectTrigger>
+                  <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
+                    <SelectItem value="__none__">Select display</SelectItem>
+                    {catalog.monitorDevices.map((d: any) => (
+                      <SelectItem key={d.id} value={d.id} className="text-xs">{d.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             ) : (
               <Input className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-500 text-xs h-9" value={kind} disabled />
             )}
@@ -893,6 +913,7 @@ function TargetIcon({ target, catalog }: { target: AudioTarget; catalog: AudioTa
     return <ProcessCatalogIcon iconDataUrl={p?.iconDataUrl ?? null} />;
   }
   if (target.kind === "master") return <Volume2 className={TARGET_ICON_CLASS} />;
+  if (target.kind === "monitor") return <Monitor className={TARGET_ICON_CLASS} />;
   if (target.kind === "system") return <Monitor className={TARGET_ICON_CLASS} />;
   if (["input_device", "microphone"].includes(target.kind)) return <Mic className={TARGET_ICON_CLASS} />;
   if (target.kind === "output_device") return <Speaker className={TARGET_ICON_CLASS} />;

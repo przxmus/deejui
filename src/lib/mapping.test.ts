@@ -8,10 +8,11 @@ import {
 
 describe("target mapping helpers", () => {
   it("parses known kind prefixes", () => {
-    const parsed = parseTargetsText("master:master\nprocess:spotify.exe");
+    const parsed = parseTargetsText("master:master\nprocess:spotify.exe\nmonitor:hmonitor:abcd:0");
     expect(parsed).toEqual([
       { kind: "master", name: "master" },
       { kind: "process", name: "spotify.exe" },
+      { kind: "monitor", name: "hmonitor:abcd:0" },
     ]);
   });
 

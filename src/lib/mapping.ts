@@ -8,6 +8,7 @@ const TARGET_KINDS: AudioTargetKind[] = [
   "unmapped",
   "input_device",
   "output_device",
+  "monitor",
   "microphone",
 ];
 

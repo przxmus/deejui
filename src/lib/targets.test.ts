@@ -13,5 +13,6 @@ describe("audio target labels", () => {
     expect(audioTargetLabel({ kind: "process", name: "Spotify.exe" })).toBe("Spotify.exe");
     expect(audioTargetLabel({ kind: "input_device", name: "Microphone Array" })).toBe("Microphone Array");
     expect(audioTargetLabel({ kind: "output_device", name: "Speakers" })).toBe("Speakers");
+    expect(audioTargetLabel({ kind: "monitor", name: "hmonitor:feed:0" })).toBe("hmonitor:feed:0");
   });
 });

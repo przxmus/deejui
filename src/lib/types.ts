@@ -9,6 +9,7 @@ export type AudioTargetKind =
   | "unmapped"
   | "input_device"
   | "output_device"
+  | "monitor"
   | "master"
   | "microphone";
 
@@ -32,6 +33,11 @@ export interface AudioDevice {
   name: string;
 }
 
+export interface MonitorDevice {
+  id: string;
+  name: string;
+}
+
 export interface ProcessCatalogItem {
   processName: string;
   windowTitle: string;
@@ -43,6 +49,7 @@ export interface AudioTargetCatalog {
   runningProcesses: ProcessCatalogItem[];
   inputDevices: AudioDevice[];
   outputDevices: AudioDevice[];
+  monitorDevices: MonitorDevice[];
 }
 
 export interface ButtonMapping {
