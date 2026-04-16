@@ -17,6 +17,7 @@ export default defineConfig(async () => ({
       emitGitIgnore: false,
       emitPrettierIgnore: false,
       emitReadme: false,
+      outputStructure: "locale-modules",
     }),
     react(),
   ],
