@@ -31,6 +31,12 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThre
 use crate::audio::backend::{AudioBackend, AudioBackendError, AudioBackendResult, AudioDevice};
 use crate::domain::models::ButtonAction;
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 #[derive(Debug, Default)]
 pub struct WindowsAudioBackend;
 
@@ -396,6 +402,7 @@ fn list_tasklist_processes() -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let output = Command::new("tasklist")
         .args(["/fo", "csv", "/nh"])
+        .creation_flags(CREATE_NO_WINDOW)
         .output();
     let Ok(output) = output else {
         return names;
