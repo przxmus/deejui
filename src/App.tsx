@@ -791,7 +791,7 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
   }
 
   return (
-    <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
+    <div className="group rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
       <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-3">
         <div className="flex items-start justify-between gap-4">
           <Input
@@ -810,12 +810,13 @@ function ChannelModule({ channel, index, targets, channelName, hasCalibration, c
             <Button
               variant="outline"
               size="sm"
-              className="h-7 rounded-md border-zinc-700 bg-zinc-900/80 px-2 text-[11px] text-zinc-300 hover:text-zinc-100"
+              className="h-7 w-7 rounded-md border-zinc-700 bg-zinc-900/80 p-0 text-zinc-300 hover:text-zinc-100 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
               disabled={!canRecalibrate}
               onClick={onRecalibrate}
+              title={hasCalibration ? "Recalibrate channel" : "Calibrate channel"}
+              aria-label={hasCalibration ? "Recalibrate channel" : "Calibrate channel"}
             >
-              <Gauge className="mr-1.5 h-3.5 w-3.5" />
-              {hasCalibration ? "Recalibrate" : "Calibrate"}
+              <Gauge className="h-3.5 w-3.5" />
             </Button>
           </div>
         </div>
