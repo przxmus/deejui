@@ -3,7 +3,7 @@
   "productName": "Deej UI",
   "mainBinaryName": "DeejUI",
   "version": "1.0.0",
-  "identifier": "pl.przxmuss.deejui",
+  "identifier": "dev.przxmus.deejui",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",

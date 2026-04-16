@@ -1,10 +1,13 @@
 [package]
 name = "deejui-app"
 version = "1.0.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "Very fast, ultra lightweight alternative for deej that is less buggy than original and also lighter than DeejNG. Only for Windows (ATM)."
+authors = ["przxmus <przxmus@icloud.com>"]
 edition = "2021"
 license-file = "../LICENSE"
+repository = "https://github.com/przxmus/deejui"
+homepage = "https://github.com/przxmus/deejui"
+readme = "../README.md"
 default-run = "DeejUI"
 
 [[bin]]
