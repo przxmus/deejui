@@ -111,7 +111,12 @@ function ProcessTargetSelect({
   onOpenChange: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [scrollIndicators, setScrollIndicators] = useState({
+    bottom: false,
+    top: false,
+  });
   const dropdownId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const hasSelectedProcessOption =
     name.length > 0 &&
@@ -129,6 +134,22 @@ function ProcessTargetSelect({
   function selectProcess(processName: string) {
     onNameChange(processName);
     setDropdownOpen(false);
+  }
+
+  function updateScrollIndicators() {
+    const list = listRef.current;
+    if (!list) return;
+
+    const nextIndicators = {
+      bottom: list.scrollTop + list.clientHeight < list.scrollHeight - 1,
+      top: list.scrollTop > 1,
+    };
+    setScrollIndicators((current) =>
+      current.top === nextIndicators.top &&
+      current.bottom === nextIndicators.bottom
+        ? current
+        : nextIndicators,
+    );
   }
 
   useEffect(() => {
@@ -154,6 +175,16 @@ function ProcessTargetSelect({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      setScrollIndicators({ bottom: false, top: false });
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(updateScrollIndicators);
+    return () => window.cancelAnimationFrame(frame);
+  }, [availableProcesses.length, loadingCatalog, name, open]);
 
   useEffect(
     () => () => {
@@ -206,55 +237,75 @@ function ProcessTargetSelect({
       </button>
 
       {open && (
-        <div
-          id={dropdownId}
-          role="listbox"
-          className="process-dropdown-scroll absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-md border border-zinc-800 bg-zinc-900 p-1 text-xs text-zinc-300 shadow-xl shadow-black/30"
-        >
-          <button
-            type="button"
-            role="option"
-            aria-selected={!name}
-            className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left text-zinc-400 outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
-            onClick={() => selectProcess("")}
+        <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-md border border-zinc-800 bg-zinc-900 shadow-xl shadow-black/30">
+          <div
+            ref={listRef}
+            id={dropdownId}
+            role="listbox"
+            className="process-dropdown-scroll max-h-72 overflow-y-auto p-1 text-xs text-zinc-300"
+            onScroll={updateScrollIndicators}
           >
-            <AppWindow className={TARGET_ICON_CLASS} />
-            <span className="block min-w-0 flex-1 truncate">
-              {loadingCatalog ? m.target_loading() : m.target_select_process()}
-            </span>
-            {!name && <Check className="h-4 w-4 shrink-0 text-indigo-400" />}
-          </button>
-
-          {name && !hasSelectedProcessOption ? (
             <button
               type="button"
               role="option"
-              aria-selected
-              className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
-              onClick={() => selectProcess(name)}
+              aria-selected={!name}
+              className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left text-zinc-400 outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
+              onClick={() => selectProcess("")}
             >
-              <ProcessOptionIcon iconDataUrl={selectedProcess?.iconDataUrl ?? null} />
-              <span className="block min-w-0 flex-1 truncate">{selectedLabel}</span>
-              <Check className="h-4 w-4 shrink-0 text-indigo-400" />
+              <AppWindow className={TARGET_ICON_CLASS} />
+              <span className="block min-w-0 flex-1 truncate">
+                {loadingCatalog ? m.target_loading() : m.target_select_process()}
+              </span>
+              {!name && <Check className="h-4 w-4 shrink-0 text-indigo-400" />}
             </button>
-          ) : null}
 
-          {availableProcesses.map((process) => (
-            <button
-              key={`${process.processName}-${process.windowTitle}`}
-              type="button"
-              role="option"
-              aria-selected={process.processName === name}
-              className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
-              onClick={() => selectProcess(process.processName)}
-            >
-              <ProcessOptionIcon iconDataUrl={process.iconDataUrl} />
-              <span className="block min-w-0 flex-1 truncate">{process.windowTitle}</span>
-              {process.processName === name && (
+            {name && !hasSelectedProcessOption ? (
+              <button
+                type="button"
+                role="option"
+                aria-selected
+                className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
+                onClick={() => selectProcess(name)}
+              >
+                <ProcessOptionIcon iconDataUrl={selectedProcess?.iconDataUrl ?? null} />
+                <span className="block min-w-0 flex-1 truncate">{selectedLabel}</span>
                 <Check className="h-4 w-4 shrink-0 text-indigo-400" />
-              )}
-            </button>
-          ))}
+              </button>
+            ) : null}
+
+            {availableProcesses.map((process) => (
+              <button
+                key={`${process.processName}-${process.windowTitle}`}
+                type="button"
+                role="option"
+                aria-selected={process.processName === name}
+                className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-2 text-left outline-none hover:bg-zinc-800 hover:text-zinc-100 focus:bg-zinc-800 focus:text-zinc-100"
+                onClick={() => selectProcess(process.processName)}
+              >
+                <ProcessOptionIcon iconDataUrl={process.iconDataUrl} />
+                <span className="block min-w-0 flex-1 truncate">{process.windowTitle}</span>
+                {process.processName === name && (
+                  <Check className="h-4 w-4 shrink-0 text-indigo-400" />
+                )}
+              </button>
+            ))}
+          </div>
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-x-0 top-0 flex h-8 items-start justify-center bg-gradient-to-b from-zinc-950/80 to-transparent pt-1 transition-opacity",
+              scrollIndicators.top ? "opacity-100" : "opacity-0",
+            )}
+          >
+            <ChevronDown className="h-3.5 w-3.5 rotate-180 text-zinc-400" />
+          </div>
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center bg-gradient-to-t from-zinc-950/80 to-transparent pb-1 transition-opacity",
+              scrollIndicators.bottom ? "opacity-100" : "opacity-0",
+            )}
+          >
+            <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+          </div>
         </div>
       )}
     </div>
