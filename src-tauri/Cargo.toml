@@ -1,7 +1,7 @@
 [package]
 name = "deejui-app"
 version = "1.0.5"
-description = "Very fast, ultra lightweight alternative for deej that is less buggy than original and also lighter than DeejNG. Only for Windows (ATM)."
+description = "Very fast, ultra lightweight deej-style controller app for Windows: audio and more (including display brightness)."
 authors = ["przxmus <przxmus@icloud.com>"]
 edition = "2021"
 license-file = "../LICENSE"

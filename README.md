@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>A fast Windows mixer for deej-style hardware controllers.</strong>
+  <strong>A fast Windows controller for deej-style hardware sliders: audio and more.</strong>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
   <img alt="License" src="https://img.shields.io/badge/license-Non--commercial-blue" />
 </p>
 
-Deej UI turns a physical slider board into an easy Windows volume controller. It keeps your setup in one place, stays out of the way in the tray, and responds quickly because the core is built in Rust.
+Deej UI turns a physical slider board into an easy Windows control surface. It keeps your setup in one place, stays out of the way in the tray, and responds quickly because the core is built in Rust.
 
 ## Preview
 
@@ -24,6 +24,7 @@ Deej UI turns a physical slider board into an easy Windows volume controller. It
 ## What You Get
 
 - Control master volume, apps, devices, and microphone levels from hardware sliders.
+- Assign channels to display brightness targets, not only audio.
 - Keep separate channel names, mappings, calibration, and mute state for a cleaner setup.
 - Use tray-first behavior so the app does not get in your way during daily use.
 - Get fast response and a lightweight feel thanks to the Rust backend.
