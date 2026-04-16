@@ -27,7 +27,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "publisher": "przxmus",
     "createUpdaterArtifacts": true,
     "icon": [
@@ -40,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFGQTg3OTYzRTJBODNEODQKUldTRVBhamlZM21vSDdtYnhRQU1CcVorTi9BNWw0bkhPMktaNCtuYVYzZFlYcWJtMVIxUlpjc20K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ1MzBGREQxNTlFOEE5Q0QKUldUTnFlaFowZjB3MVYwemwrU3NQd25ydUJZdEJjM1pWTXRSSnM5N3lxd1JJcEFvajN0UzlYV3oK",
       "endpoints": [
         "https://github.com/przxmus/deejui/releases/latest/download/latest.json"
       ],
