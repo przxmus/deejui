@@ -52,7 +52,4 @@ if (commits.length === 0) {
   }
 }
 
-lines.push("", "## Installer", "", "- Windows NSIS installer is attached to this draft release.");
-lines.push("- `latest.json` is attached for the in-app updater.");
-
 console.log(lines.join("\n"));
