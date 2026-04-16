@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type DownloadEvent } from "@tauri-apps/plugin-updater";
@@ -540,6 +540,22 @@ export default function App() {
     await changeLocale(locale as SupportedLocale);
   }
 
+  const handleProcessTargetPickerOpenChange = useCallback(
+    (index: number, open: boolean) => {
+      setOpenProcessTargetPickerChannels((current) => {
+        const hasCurrent = current.includes(index);
+        if (open && !hasCurrent) {
+          return [...current, index];
+        }
+        if (!open && hasCurrent) {
+          return current.filter((channelIndex) => channelIndex !== index);
+        }
+        return current;
+      });
+    },
+    [],
+  );
+
   if (runtime.loading || !draftSettings) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-50 font-sans">
@@ -764,20 +780,9 @@ export default function App() {
                             return { ...current, channelNames };
                           });
                         }}
-                        onProcessTargetPickerOpenChange={(open: boolean) => {
-                          setOpenProcessTargetPickerChannels((current) => {
-                            const hasCurrent = current.includes(index);
-                            if (open && !hasCurrent) {
-                              return [...current, index];
-                            }
-                            if (!open && hasCurrent) {
-                              return current.filter(
-                                (channelIndex) => channelIndex !== index,
-                              );
-                            }
-                            return current;
-                          });
-                        }}
+                        onProcessTargetPickerOpenChange={
+                          handleProcessTargetPickerOpenChange
+                        }
                       />
                     ))}
                   </div>

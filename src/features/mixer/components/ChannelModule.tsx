@@ -47,7 +47,7 @@ interface ChannelModuleProps {
   loadingCatalog: boolean;
   onTargetsChange: (targets: AudioTarget[]) => void;
   onChannelNameChange: (name: string) => void;
-  onProcessTargetPickerOpenChange: (open: boolean) => void;
+  onProcessTargetPickerOpenChange: (index: number, open: boolean) => void;
 }
 
 function DeviceTargetSelect({
@@ -110,43 +110,56 @@ function ProcessTargetSelect({
   onNameChange: (value: string) => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const selectValue = name || "__none__";
+  const hasSelectedProcessOption =
+    name.length > 0 &&
+    availableProcesses.some((process) => process.processName === name);
+
   return (
-    <div className="flex-1 min-w-0">
-      <Select
-        value={name || "__none__"}
-        onValueChange={(value) => onNameChange(value === "__none__" ? "" : value)}
-        onOpenChange={onOpenChange}
+    <div className="relative flex-1 min-w-0">
+      {name && selectedProcess ? (
+        <span className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2">
+          <ProcessOptionIcon iconDataUrl={selectedProcess.iconDataUrl} />
+        </span>
+      ) : null}
+      <select
+        value={selectValue}
+        aria-label={m.target_select_process()}
+        className={cn(
+          "h-9 w-full min-w-0 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-xs text-zinc-300 outline-none",
+          "focus:ring-2 focus:ring-zinc-700 focus:ring-offset-2 focus:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:opacity-50",
+          name && selectedProcess ? "pl-9" : "",
+        )}
+        onPointerDown={() => onOpenChange(true)}
+        onFocus={() => onOpenChange(true)}
+        onBlur={() => onOpenChange(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" || event.key === "Enter") {
+            onOpenChange(false);
+          }
+        }}
+        onChange={(event) => {
+          onNameChange(
+            event.currentTarget.value === "__none__" ? "" : event.currentTarget.value,
+          );
+          onOpenChange(false);
+        }}
       >
-        <SelectTrigger className="w-full min-w-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
-          {name && selectedProcess ? (
-            <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-              <ProcessOptionIcon iconDataUrl={selectedProcess.iconDataUrl} />
-              <span className="block min-w-0 truncate">{selectedProcess.windowTitle}</span>
-            </div>
-          ) : (
-            <SelectValue
-              placeholder={
-                loadingCatalog ? m.target_loading() : m.target_process_placeholder()
-              }
-            />
-          )}
-        </SelectTrigger>
-        <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
-          <SelectItem value="__none__">{m.target_select_process()}</SelectItem>
-          {availableProcesses.map((process) => (
-            <SelectItem
-              key={`${process.processName}-${process.windowTitle}`}
-              value={process.processName}
-              className="text-xs"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <ProcessOptionIcon iconDataUrl={process.iconDataUrl} />
-                <span className="block min-w-0 truncate">{process.windowTitle}</span>
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        <option value="__none__">
+          {loadingCatalog ? m.target_loading() : m.target_select_process()}
+        </option>
+        {name && !hasSelectedProcessOption ? (
+          <option value={name}>{selectedProcess?.windowTitle ?? name}</option>
+        ) : null}
+        {availableProcesses.map((process) => (
+          <option
+            key={`${process.processName}-${process.windowTitle}`}
+            value={process.processName}
+          >
+            {process.windowTitle}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }
@@ -203,14 +216,17 @@ export function ChannelModule({
   const visibleTargets = showAllTargets ? indexedTargets : indexedTargets.slice(0, 5);
 
   useEffect(() => {
-    onProcessTargetPickerOpenChange(kind === "process" && isProcessSelectOpen);
-  }, [isProcessSelectOpen, kind, onProcessTargetPickerOpenChange]);
+    onProcessTargetPickerOpenChange(
+      index,
+      kind === "process" && isProcessSelectOpen,
+    );
+  }, [index, isProcessSelectOpen, kind, onProcessTargetPickerOpenChange]);
 
   useEffect(
     () => () => {
-      onProcessTargetPickerOpenChange(false);
+      onProcessTargetPickerOpenChange(index, false);
     },
-    [onProcessTargetPickerOpenChange],
+    [index, onProcessTargetPickerOpenChange],
   );
 
   function addTarget() {
