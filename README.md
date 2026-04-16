@@ -55,6 +55,8 @@ npm install
 npm run tauri dev
 ```
 
+Project structure and maintenance rules: [docs/frontend-structure.md](docs/frontend-structure.md)
+
 ## License
 
 Non-commercial use only. See [LICENSE](LICENSE) for details.
