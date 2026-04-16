@@ -830,10 +830,10 @@ impl<R: Runtime> RuntimeState<R> {
             }
             HardwareEvent::Disconnected(ConnectionKind::Serial, reason) => {
                 *self.serial_connected.write().await = false;
-                let hint = if reason.to_lowercase().contains("odmowa dostępu")
-                    || reason.to_lowercase().contains("access is denied")
+                let hint = if reason.to_lowercase().contains("access is denied")
+                    || reason.to_lowercase().contains("permission denied")
                 {
-                    format!("{reason}. Zamknij inne aplikacje używające COM (np. Arduino IDE/Serial Monitor) i spróbuj ponownie.")
+                    format!("{reason}. Close other applications using the COM port, such as Arduino IDE or Serial Monitor, and try again.")
                 } else {
                     reason
                 };
