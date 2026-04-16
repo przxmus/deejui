@@ -1,6 +1,7 @@
 import { Gauge } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { m } from "@/paraglide/messages.js";
 import type { CalibrationState } from "@/app/types";
 
 interface CalibrationOverlayProps {
@@ -24,6 +25,22 @@ export function CalibrationOverlay({
 }: CalibrationOverlayProps) {
   const isAll = state.mode === "all";
   const capturing = ["capture_min", "capture_max"].includes(state.step);
+  const fallbackChannelLabel =
+    state.channelIndex === null
+      ? null
+      : m.calibration_channel({ number: state.channelIndex + 1 });
+  const stepLabel =
+    state.step === "await_min"
+      ? m.calibration_await_min()
+      : state.step === "capture_min"
+        ? m.calibration_capture_min()
+        : state.step === "await_max"
+          ? m.calibration_await_max()
+          : state.step === "capture_max"
+            ? m.calibration_capture_max()
+            : state.step === "saving"
+              ? m.calibration_saving()
+              : m.calibration_complete();
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-zinc-950/80 backdrop-blur-sm animate-in fade-in duration-300">
@@ -34,26 +51,16 @@ export function CalibrationOverlay({
               <Gauge className="w-6 h-6 text-indigo-400" />
             </div>
             <div>
-              <h2 className="text-xl font-semibold text-white">Hardware Calibration</h2>
+              <h2 className="text-xl font-semibold text-white">{m.calibration_title()}</h2>
               <p className="text-sm text-zinc-400 mt-0.5">
-                {isAll ? "All Channels" : channelLabel || `Channel ${state.channelIndex! + 1}`}
+                {isAll ? m.calibration_all_channels() : channelLabel || fallbackChannelLabel}
               </p>
             </div>
           </div>
 
           <div className="mt-6 p-4 rounded-xl bg-zinc-950/50 border border-zinc-800/60 flex items-center justify-between">
             <span className="text-zinc-300 font-medium text-sm">
-              {state.step === "await_min"
-                ? "Move slider(s) to bottom, then confirm."
-                : state.step === "capture_min"
-                  ? "Hold slider(s) at bottom..."
-                  : state.step === "await_max"
-                    ? "Move slider(s) to top, then confirm."
-                    : state.step === "capture_max"
-                      ? "Hold slider(s) at top..."
-                      : state.step === "saving"
-                        ? "Finalizing profile..."
-                        : "Calibration complete."}
+              {stepLabel}
             </span>
             {capturing && <span className="text-xl font-mono text-indigo-400">{remainingSeconds}s</span>}
           </div>
@@ -64,7 +71,7 @@ export function CalibrationOverlay({
             {state.error && <p className="text-sm text-rose-400">{state.error}</p>}
             {state.step === "done" && (
               <p className="text-sm text-emerald-400">
-                Profile saved successfully. Hardware mapping is now active.
+                {m.calibration_profile_saved()}
               </p>
             )}
           </div>
@@ -77,7 +84,7 @@ export function CalibrationOverlay({
             disabled={state.step === "saving" || capturing}
             className="border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white"
           >
-            {state.step === "done" ? "Close" : "Cancel"}
+            {state.step === "done" ? m.common_close() : m.common_cancel()}
           </Button>
           {["await_min", "await_max"].includes(state.step) && (
             <Button
@@ -85,7 +92,9 @@ export function CalibrationOverlay({
               disabled={confirmDisabled}
               className="bg-indigo-500 hover:bg-indigo-400 text-white min-w-[140px]"
             >
-              {confirmLockSeconds > 0 ? `Wait ${confirmLockSeconds}s` : "Confirm Position"}
+              {confirmLockSeconds > 0
+                ? m.calibration_wait_seconds({ seconds: confirmLockSeconds })
+                : m.calibration_confirm_position()}
             </Button>
           )}
         </div>

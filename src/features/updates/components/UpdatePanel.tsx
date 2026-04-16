@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { m } from "@/paraglide/messages.js";
 import type { AppUpdateState } from "@/app/types";
 
 interface UpdatePanelProps {
@@ -19,8 +20,10 @@ export function UpdatePanel({ state, onInstall }: UpdatePanelProps) {
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-950/30 p-3 space-y-3">
       <div className="space-y-1">
-        <p className="text-xs font-medium text-emerald-400">Update available</p>
-        <p className="text-xs text-zinc-500">Version v{state.available.version}</p>
+        <p className="text-xs font-medium text-emerald-400">{m.update_available()}</p>
+        <p className="text-xs text-zinc-500">
+          {m.update_version({ version: state.available.version })}
+        </p>
       </div>
       {state.installing && (
         <div className="space-y-1.5">
@@ -31,7 +34,9 @@ export function UpdatePanel({ state, onInstall }: UpdatePanelProps) {
             />
           </div>
           <p className="text-[11px] text-zinc-500">
-            {progress === null ? "Installing update..." : `Downloading ${progress}%`}
+            {progress === null
+              ? m.update_installing()
+              : m.update_downloading({ progress })}
           </p>
         </div>
       )}
@@ -41,7 +46,7 @@ export function UpdatePanel({ state, onInstall }: UpdatePanelProps) {
         disabled={state.installing}
         onClick={onInstall}
       >
-        {state.installing ? "Updating..." : "Install update"}
+        {state.installing ? m.update_updating() : m.update_install()}
       </Button>
       {state.error && <p className="text-[11px] text-rose-400">{state.error}</p>}
     </div>

@@ -1,13 +1,5 @@
+import { m } from "@/paraglide/messages.js";
 import type { AudioTarget } from "@/lib/types";
-
-const TARGET_LABELS: Partial<Record<AudioTarget["kind"], string>> = {
-  current: "Current window",
-  master: "Master",
-  microphone: "Microphone",
-  monitor: "Display",
-  system: "System",
-  unmapped: "Unmapped apps",
-};
 
 export function audioTargetLabel(target: AudioTarget): string {
   if (
@@ -19,5 +11,18 @@ export function audioTargetLabel(target: AudioTarget): string {
     return target.name;
   }
 
-  return TARGET_LABELS[target.kind] ?? target.name;
+  switch (target.kind) {
+    case "current":
+      return m.target_kind_current();
+    case "master":
+      return m.target_kind_master();
+    case "microphone":
+      return m.target_kind_microphone();
+    case "system":
+      return m.target_kind_system();
+    case "unmapped":
+      return m.target_kind_unmapped();
+    default:
+      return target.name;
+  }
 }

@@ -16,9 +16,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { TARGET_ICON_CLASS, TARGET_KIND_OPTIONS } from "@/features/mixer/constants";
+import { getTargetKindOptions, TARGET_ICON_CLASS } from "@/features/mixer/constants";
 import { TargetIcon } from "@/features/mixer/components/TargetIcon";
 import { audioTargetLabel } from "@/lib/targets";
+import { m } from "@/paraglide/messages.js";
 import {
   getAvailableProcessesForChannel,
   isProcessTargetAssigned,
@@ -123,11 +124,15 @@ function ProcessTargetSelect({
               <span className="block min-w-0 truncate">{selectedProcess.windowTitle}</span>
             </div>
           ) : (
-            <SelectValue placeholder={loadingCatalog ? "Loading..." : "Process..."} />
+            <SelectValue
+              placeholder={
+                loadingCatalog ? m.target_loading() : m.target_process_placeholder()
+              }
+            />
           )}
         </SelectTrigger>
         <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
-          <SelectItem value="__none__">Select process</SelectItem>
+          <SelectItem value="__none__">{m.target_select_process()}</SelectItem>
           {availableProcesses.map((process) => (
             <SelectItem
               key={`${process.processName}-${process.windowTitle}`}
@@ -173,7 +178,8 @@ export function ChannelModule({
     normalizedName.length > 0 &&
     isProcessTargetAssigned(targets, normalizedName);
   const canAdd = (!kindNeedsName || normalizedName.length > 0) && !isDuplicateProcess;
-  const fallbackChannelName = `Channel ${index + 1}`;
+  const fallbackChannelName = m.channel_fallback_name({ number: index + 1 });
+  const targetKindOptions = getTargetKindOptions();
 
   const selectedProcess = useMemo(
     () =>
@@ -223,8 +229,8 @@ export function ChannelModule({
           <div className="flex items-start justify-between gap-4">
             <Input
               value={channelName}
-              placeholder="Channel name"
-              aria-label={`Channel name ${index + 1}`}
+              placeholder={m.channel_name_placeholder()}
+              aria-label={m.channel_name_aria({ number: index + 1 })}
               spellCheck={false}
               onChange={(event) => onChannelNameChange(event.currentTarget.value)}
               className={cn(
@@ -238,7 +244,7 @@ export function ChannelModule({
                   <TooltipTrigger asChild>
                     <span className="mt-0.5 w-2 h-2 rounded-full bg-amber-500" />
                   </TooltipTrigger>
-                  <TooltipContent>Needs calibration</TooltipContent>
+                  <TooltipContent>{m.channel_needs_calibration()}</TooltipContent>
                 </Tooltip>
               )}
               <Tooltip>
@@ -250,14 +256,16 @@ export function ChannelModule({
                       className="h-7 w-7 rounded-md border-zinc-700 bg-zinc-900/80 p-0 text-zinc-300 hover:text-zinc-100 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
                       disabled={!canRecalibrate}
                       onClick={onRecalibrate}
-                      aria-label={hasCalibration ? "Recalibrate channel" : "Calibrate channel"}
+                      aria-label={
+                        hasCalibration ? m.channel_recalibrate() : m.channel_calibrate()
+                      }
                     >
                       <Gauge className="h-3.5 w-3.5" />
                     </Button>
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {hasCalibration ? "Recalibrate channel" : "Calibrate channel"}
+                  {hasCalibration ? m.channel_recalibrate() : m.channel_calibrate()}
                 </TooltipContent>
               </Tooltip>
             </div>
@@ -268,7 +276,9 @@ export function ChannelModule({
         <div className="p-5 flex-1 flex flex-col gap-6">
           <div className="flex flex-col gap-2">
             <div className="flex justify-between items-center text-xs">
-              <span className="text-zinc-400 font-medium tracking-wide uppercase">Output Level</span>
+              <span className="text-zinc-400 font-medium tracking-wide uppercase">
+                {m.channel_output_level()}
+              </span>
               <span className="text-indigo-400 font-mono">{Math.round((channel?.level ?? 0) * 100)}%</span>
             </div>
             <div className="h-2 rounded-full bg-zinc-950 overflow-hidden relative">
@@ -281,11 +291,13 @@ export function ChannelModule({
           </div>
 
           <div className="space-y-3 flex-1">
-            <h4 className="text-xs font-medium tracking-wide uppercase text-zinc-500">Assigned Targets</h4>
+            <h4 className="text-xs font-medium tracking-wide uppercase text-zinc-500">
+              {m.channel_assigned_targets()}
+            </h4>
             <div className="space-y-2">
               {targets.length === 0 ? (
                 <div className="px-4 py-6 border border-dashed border-zinc-800 rounded-xl flex items-center justify-center">
-                  <p className="text-xs text-zinc-500">Unassigned</p>
+                  <p className="text-xs text-zinc-500">{m.channel_unassigned()}</p>
                 </div>
               ) : (
                 visibleTargets.map(({ target, originalIndex }) => (
@@ -300,7 +312,7 @@ export function ChannelModule({
                       <span className="text-sm text-zinc-300 truncate font-medium">
                         {target.kind === "monitor"
                           ? catalog.monitorDevices.find((device) => device.id === target.name)?.name ??
-                            "Display"
+                            m.target_display()
                           : audioTargetLabel(target)}
                       </span>
                     </div>
@@ -311,12 +323,14 @@ export function ChannelModule({
                             onTargetsChange(targets.filter((_, idx) => idx !== originalIndex))
                           }
                           className="p-1.5 text-zinc-600 hover:text-rose-400 transition-colors transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                          aria-label={`Remove target ${audioTargetLabel(target)}`}
+                          aria-label={m.target_remove_named({
+                            target: audioTargetLabel(target),
+                          })}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </TooltipTrigger>
-                      <TooltipContent>Remove target</TooltipContent>
+                      <TooltipContent>{m.target_remove()}</TooltipContent>
                     </Tooltip>
                   </div>
                 ))
@@ -329,13 +343,19 @@ export function ChannelModule({
                       onClick={() => setShowAllTargets((current) => !current)}
                       className="w-full rounded-xl border border-zinc-800 bg-zinc-950/20 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-200 transition-colors flex items-center justify-center"
                       aria-label={
-                        showAllTargets ? "Show less assigned targets" : "Show all assigned targets"
+                        showAllTargets
+                          ? m.target_show_less_assigned()
+                          : m.target_show_all_assigned()
                       }
                     >
-                      {showAllTargets ? "Show less" : `Show all (${indexedTargets.length})`}
+                      {showAllTargets
+                        ? m.target_show_less()
+                        : m.target_show_all_count({ count: indexedTargets.length })}
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent>{showAllTargets ? "Show less" : "Show all"}</TooltipContent>
+                  <TooltipContent>
+                    {showAllTargets ? m.target_show_less() : m.target_show_all()}
+                  </TooltipContent>
                 </Tooltip>
               )}
             </div>
@@ -349,7 +369,7 @@ export function ChannelModule({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
-                {TARGET_KIND_OPTIONS.map((option) => (
+                {targetKindOptions.map((option) => (
                   <SelectItem key={option.value} value={option.value} className="text-xs">
                     {option.label}
                   </SelectItem>
@@ -372,8 +392,8 @@ export function ChannelModule({
                   name={name}
                   onNameChange={setName}
                   items={kind === "input_device" ? catalog.inputDevices : catalog.outputDevices}
-                  placeholder="Device..."
-                  emptyLabel="Select device"
+                  placeholder={m.target_device_placeholder()}
+                  emptyLabel={m.target_select_device()}
                   getValue={(item) => item.name}
                 />
               ) : kind === "monitor" ? (
@@ -381,8 +401,8 @@ export function ChannelModule({
                   name={name}
                   onNameChange={setName}
                   items={catalog.monitorDevices}
-                  placeholder="Display..."
-                  emptyLabel="Select display"
+                  placeholder={m.target_display_placeholder()}
+                  emptyLabel={m.target_select_display()}
                   getValue={(item) => item.id}
                 />
               ) : (
@@ -415,12 +435,12 @@ export function ChannelModule({
                         size="icon"
                         className="h-9 w-9 bg-zinc-900 border-zinc-800 shrink-0"
                         onClick={() => fileInputRef.current?.click()}
-                        aria-label="Browse executable file"
+                        aria-label={m.target_browse_executable()}
                       >
                         <Upload className="w-4 h-4 text-zinc-400" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Browse .exe</TooltipContent>
+                    <TooltipContent>{m.target_browse_exe()}</TooltipContent>
                   </Tooltip>
                 </>
               )}

@@ -38,6 +38,13 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useRuntimeModel } from "@/hooks/useRuntime";
 import * as api from "@/lib/api";
+import {
+  changeLocale,
+  getCurrentLocale,
+  getLanguageOptions,
+  syncDocumentLanguage,
+  type SupportedLocale,
+} from "@/lib/i18n";
 import { resolveFallbackSerialPort } from "@/lib/serial";
 import type {
   AppSettings,
@@ -45,6 +52,7 @@ import type {
   AudioTargetCatalog,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { m } from "@/paraglide/messages.js";
 
 export default function App() {
   const runtime = useRuntimeModel();
@@ -189,6 +197,8 @@ export default function App() {
   }, [calibration, calibrationTick, refreshRuntime]);
 
   const channels = runtime.status?.channels ?? [];
+  const languageOptions = getLanguageOptions();
+  const currentLocale = getCurrentLocale();
   const channelCount = useMemo(() => Math.max(draftSettings?.sliderTargets.length ?? 0, draftSettings?.channelNames.length ?? 0, channels.length, 4), [channels.length, draftSettings?.channelNames.length, draftSettings?.sliderTargets.length]);
   const visibleError = actionError ?? runtime.error ?? runtime.status?.serialError ?? null;
   const calibrationActionBusy = busy !== null && (busy.startsWith("calibrate-") || busy.startsWith("calibrate_"));
@@ -197,6 +207,11 @@ export default function App() {
   const calibrationChannelLabel = calibration && calibration.channelIndex !== null
     ? getChannelDisplayName(draftSettings, calibration.channelIndex)
     : null;
+
+  useEffect(() => {
+    syncDocumentLanguage(currentLocale);
+    document.title = m.app_title();
+  }, [currentLocale]);
 
   async function runAction(name: string, work: () => Promise<void>) {
     setBusy(name);
@@ -351,14 +366,20 @@ export default function App() {
     setCalibration(null);
   }
 
+  async function handleLocaleChange(locale: string) {
+    await changeLocale(locale as SupportedLocale);
+  }
+
   if (runtime.loading || !draftSettings) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-50 font-sans">
         <div className="flex flex-col items-center gap-4 animate-in fade-in duration-1000">
           <div className="relative flex items-center justify-center w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-2xl">
-            <img src="/logo.svg" alt="Deej UI" className="w-8 h-8 animate-pulse" />
+            <img src="/logo.svg" alt={m.app_title()} className="w-8 h-8 animate-pulse" />
           </div>
-          <p className="text-zinc-400 text-sm font-medium tracking-wide uppercase">Initializing Hardware</p>
+          <p className="text-zinc-400 text-sm font-medium tracking-wide uppercase">
+            {m.initializing_hardware()}
+          </p>
         </div>
       </div>
     );
@@ -370,8 +391,10 @@ export default function App() {
       <aside className="w-64 border-r border-zinc-800/60 bg-zinc-950/50 flex flex-col">
         <div className="h-16 flex items-center px-6 border-b border-zinc-800/60">
           <div className="flex items-center gap-3 text-indigo-400">
-            <img src="/logo.svg" alt="Deej UI logo" className="w-5 h-5 shrink-0" />
-            <h1 className="font-semibold text-lg tracking-tight text-zinc-100">Deej UI</h1>
+            <img src="/logo.svg" alt={m.app_logo_alt()} className="w-5 h-5 shrink-0" />
+            <h1 className="font-semibold text-lg tracking-tight text-zinc-100">
+              {m.app_title()}
+            </h1>
           </div>
         </div>
         
@@ -384,7 +407,7 @@ export default function App() {
             )}
           >
             <SlidersVertical className="w-4 h-4" />
-            Channels
+            {m.nav_channels()}
           </button>
           <button
             onClick={() => setActiveTab("settings")}
@@ -394,30 +417,30 @@ export default function App() {
             )}
           >
             <Settings className="w-4 h-4" />
-            Configuration
+            {m.nav_configuration()}
           </button>
         </div>
 
         <div className="p-4 border-t border-zinc-800/60 space-y-4">
           <div className="space-y-3">
             <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
-              <span>Status</span>
+              <span>{m.sidebar_status()}</span>
               {runtime.status?.serialConnected ? (
-                <span className="flex items-center gap-1.5 text-emerald-400"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Live</span>
+                <span className="flex items-center gap-1.5 text-emerald-400"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> {m.sidebar_live()}</span>
               ) : (
-                <span className="flex items-center gap-1.5 text-rose-400"><span className="w-1.5 h-1.5 rounded-full bg-rose-400" /> Offline</span>
+                <span className="flex items-center gap-1.5 text-rose-400"><span className="w-1.5 h-1.5 rounded-full bg-rose-400" /> {m.sidebar_offline()}</span>
               )}
             </div>
             <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
-              <span>Port</span>
-              <span className="text-zinc-300">{draftSettings.serial.comPort || "Unset"}</span>
+              <span>{m.sidebar_port()}</span>
+              <span className="text-zinc-300">{draftSettings.serial.comPort || m.sidebar_unset()}</span>
             </div>
             <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
-              <span>Channels</span>
-              <span className="text-zinc-300">{channelCount} Active</span>
+              <span>{m.sidebar_channels()}</span>
+              <span className="text-zinc-300">{m.sidebar_active_count({ count: channelCount })}</span>
             </div>
             <div className="flex justify-between items-center text-xs text-zinc-500 font-medium">
-              <span>Version</span>
+              <span>{m.sidebar_version()}</span>
               <span className="text-zinc-300">v{appVersion}</span>
             </div>
           </div>
@@ -439,7 +462,7 @@ export default function App() {
             onClick={() => void (runtime.status?.serialConnected ? disconnectSerial() : connectSerial())}
           >
             {busy === "connect" || busy === "disconnect" ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />}
-            {runtime.status?.serialConnected ? "Disconnect Device" : "Connect Device"}
+            {runtime.status?.serialConnected ? m.device_disconnect() : m.device_connect()}
           </Button>
         </div>
       </aside>
@@ -453,7 +476,7 @@ export default function App() {
                 <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 flex items-start gap-3">
                   <CircleAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
                   <div>
-                    <h4 className="text-sm font-semibold text-rose-300">System Alert</h4>
+                    <h4 className="text-sm font-semibold text-rose-300">{m.system_alert()}</h4>
                     <p className="text-sm text-rose-200/70 mt-1">{visibleError}</p>
                   </div>
                 </div>
@@ -463,8 +486,10 @@ export default function App() {
                 <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-2xl font-semibold tracking-tight text-white">Channels</h2>
-                      <p className="text-sm text-zinc-400 mt-1">Configure hardware slider mappings and calibration.</p>
+                      <h2 className="text-2xl font-semibold tracking-tight text-white">
+                        {m.channels_title()}
+                      </h2>
+                      <p className="text-sm text-zinc-400 mt-1">{m.channels_description()}</p>
                     </div>
                     <Button
                       onClick={() => void beginAllMixerCalibration()}
@@ -472,7 +497,7 @@ export default function App() {
                       className="bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700"
                     >
                       <Gauge className="w-4 h-4 mr-2 text-white" />
-                      Calibrate
+                      {m.channels_calibrate()}
                     </Button>
                   </div>
 
@@ -530,38 +555,67 @@ export default function App() {
               {activeTab === "settings" && (
                 <div className="w-full space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
                   <div>
-                    <h2 className="text-2xl font-semibold tracking-tight text-white">Configuration</h2>
-                    <p className="text-sm text-zinc-400 mt-1">Manage core system behavior and serial connectivity.</p>
+                    <h2 className="text-2xl font-semibold tracking-tight text-white">
+                      {m.settings_title()}
+                    </h2>
+                    <p className="text-sm text-zinc-400 mt-1">{m.settings_description()}</p>
                   </div>
 
                   <div className="grid gap-6 md:grid-cols-2">
                     <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
                       <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
-                        <h3 className="font-medium text-zinc-200">System Behavior</h3>
+                        <h3 className="font-medium text-zinc-200">{m.settings_language_section()}</h3>
+                      </div>
+                      <div className="p-5 space-y-3">
+                        <Label className="text-zinc-400">{m.settings_language_label()}</Label>
+                        <Select
+                          value={currentLocale}
+                          onValueChange={(locale) => void handleLocaleChange(locale)}
+                        >
+                          <SelectTrigger className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-200">
+                            {languageOptions.map((language) => (
+                              <SelectItem key={language.value} value={language.value}>
+                                {language.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-zinc-500">
+                          {m.settings_language_description()}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
+                      <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
+                        <h3 className="font-medium text-zinc-200">{m.settings_system_behavior()}</h3>
                       </div>
                       <div className="p-5 space-y-6">
                         <SettingToggle 
-                          label="Launch on System Boot" 
-                          desc="Automatically start Deej UI when you log in." 
+                          label={m.settings_launch_on_boot_label()}
+                          desc={m.settings_launch_on_boot_desc()}
                           checked={draftSettings.startOnBoot}
                           onChange={(c) => patchSettings((s) => ({ ...s, startOnBoot: c, startHiddenOnBoot: c ? s.startHiddenOnBoot : false }))}
                         />
                         <SettingToggle 
-                          label="Launch Minimized" 
-                          desc="Start silently in the system tray." 
+                          label={m.settings_launch_minimized_label()}
+                          desc={m.settings_launch_minimized_desc()}
                           checked={draftSettings.startHiddenOnBoot}
                           disabled={!draftSettings.startOnBoot}
                           onChange={(c) => patchSettings((s) => ({ ...s, startHiddenOnBoot: c }))}
                         />
                         <SettingToggle 
-                          label="Invert Hardware Sliders" 
-                          desc="Flip the read direction of incoming physical sliders." 
+                          label={m.settings_invert_sliders_label()}
+                          desc={m.settings_invert_sliders_desc()}
                           checked={draftSettings.invertSliders}
                           onChange={(c) => patchSettings((s) => ({ ...s, invertSliders: c }))}
                         />
                         <SettingToggle 
-                          label="Exponential Volume Curve" 
-                          desc="Provides finer precision at lower volumes." 
+                          label={m.settings_exponential_volume_label()}
+                          desc={m.settings_exponential_volume_desc()}
                           checked={draftSettings.useExponentialVolume}
                           onChange={(c) => patchSettings((s) => ({ ...s, useExponentialVolume: c }))}
                         />
@@ -570,27 +624,31 @@ export default function App() {
 
                     <div className="rounded-2xl border border-zinc-800/60 bg-zinc-900/30 overflow-hidden">
                       <div className="px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/50">
-                        <h3 className="font-medium text-zinc-200">Hardware Interface</h3>
+                        <h3 className="font-medium text-zinc-200">{m.settings_hardware_interface()}</h3>
                       </div>
                       <div className="p-5 space-y-6">
                         <div className="space-y-2.5">
-                          <Label className="text-zinc-400">Communication Port</Label>
+                          <Label className="text-zinc-400">{m.settings_communication_port()}</Label>
                           <Select
                             value={draftSettings.serial.comPort ?? "__none__"}
                             onValueChange={(v) => patchSettings((s) => ({ ...s, serial: { ...s.serial, comPort: v === "__none__" ? null : v } }))}
                           >
                             <SelectTrigger className="bg-zinc-950/50 border-zinc-800 text-zinc-200 h-10">
-                              <SelectValue placeholder={loadingPorts ? "Scanning..." : "Select port..."} />
+                              <SelectValue
+                                placeholder={
+                                  loadingPorts ? m.settings_scanning() : m.settings_select_port()
+                                }
+                              />
                             </SelectTrigger>
                             <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-200">
-                              <SelectItem value="__none__">No Port Selected</SelectItem>
+                              <SelectItem value="__none__">{m.settings_no_port_selected()}</SelectItem>
                               {serialPorts.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
                             </SelectContent>
                           </Select>
                         </div>
 
                         <div className="space-y-2.5">
-                          <Label className="text-zinc-400">Baud Rate</Label>
+                          <Label className="text-zinc-400">{m.settings_baud_rate()}</Label>
                           <Input 
                             type="number" 
                             value={draftSettings.serial.baudRate}
@@ -600,14 +658,14 @@ export default function App() {
                         </div>
 
                         <SettingToggle 
-                          label="Auto-Reconnect" 
-                          desc="Attempt to recover connection upon dropout." 
+                          label={m.settings_auto_reconnect_label()}
+                          desc={m.settings_auto_reconnect_desc()}
                           checked={draftSettings.serial.reconnect}
                           onChange={(c) => patchSettings((s) => ({ ...s, serial: { ...s.serial, reconnect: c } }))}
                         />
 
                         <div className="space-y-2.5">
-                          <Label className="text-zinc-400">Unmapped Exclusions (one per line)</Label>
+                          <Label className="text-zinc-400">{m.settings_unmapped_exclusions()}</Label>
                           <Textarea 
                             rows={4} 
                             value={draftSettings.excludedFromUnmapped.join("\n")}
