@@ -17,8 +17,6 @@
 
 Deej UI turns a physical slider board into an easy Windows volume controller. It keeps your setup in one place, stays out of the way in the tray, and responds quickly because the core is built in Rust.
 
-![Deej UI logo](public/logo.svg)
-
 ## What You Get
 
 - Control master volume, apps, devices, and microphone levels from hardware sliders.
