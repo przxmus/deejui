@@ -49,11 +49,18 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
+      - name: Cache Cargo and target
+        uses: actions/cache@v4
         with:
-          workspaces: src-tauri -> target
-          shared-key: windows-release-rust
+          path: |
+            ~\.cargo\registry\index\
+            ~\.cargo\registry\cache\
+            ~\.cargo\git\db\
+            ~\.cargo\git\checkouts\
+            src-tauri\target\
+          key: windows-rust-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            windows-rust-
 
       - name: Install dependencies
         run: npm ci
