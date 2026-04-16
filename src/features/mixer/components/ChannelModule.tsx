@@ -10,6 +10,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { TARGET_ICON_CLASS, TARGET_KIND_OPTIONS } from "@/features/mixer/constants";
 import { TargetIcon } from "@/features/mixer/components/TargetIcon";
 import { audioTargetLabel } from "@/lib/targets";
@@ -211,195 +217,225 @@ export function ChannelModule({
   }
 
   return (
-    <div className="group rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
-      <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-3">
-        <div className="flex items-start justify-between gap-4">
-          <Input
-            value={channelName}
-            placeholder="Channel name"
-            aria-label={`Channel name ${index + 1}`}
-            spellCheck={false}
-            onChange={(event) => onChannelNameChange(event.currentTarget.value)}
-            className={cn(
-              "h-7 min-h-0 rounded-none border-0 bg-transparent p-0 text-base font-semibold text-zinc-100 shadow-none",
-              "placeholder:text-zinc-500 focus-visible:ring-0 focus-visible:ring-offset-0",
-            )}
-          />
-          <div className="flex items-center gap-2 shrink-0">
-            {!hasCalibration && (
-              <span className="mt-0.5 w-2 h-2 rounded-full bg-amber-500" title="Needs Calibration" />
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 w-7 rounded-md border-zinc-700 bg-zinc-900/80 p-0 text-zinc-300 hover:text-zinc-100 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-              disabled={!canRecalibrate}
-              onClick={onRecalibrate}
-              title={hasCalibration ? "Recalibrate channel" : "Calibrate channel"}
-              aria-label={hasCalibration ? "Recalibrate channel" : "Calibrate channel"}
-            >
-              <Gauge className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-        <p className="text-xs text-zinc-500">{fallbackChannelName}</p>
-      </div>
-
-      <div className="p-5 flex-1 flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <div className="flex justify-between items-center text-xs">
-            <span className="text-zinc-400 font-medium tracking-wide uppercase">Output Level</span>
-            <span className="text-indigo-400 font-mono">{Math.round((channel?.level ?? 0) * 100)}%</span>
-          </div>
-          <div className="h-2 rounded-full bg-zinc-950 overflow-hidden relative">
-            <div
-              className="absolute top-0 left-0 h-full bg-indigo-500 transition-all duration-75 ease-out"
-              style={{ width: `${(channel?.smoothedLevel ?? 0) * 100}%` }}
+    <TooltipProvider delayDuration={250}>
+      <div className="group rounded-2xl border border-zinc-800/60 bg-zinc-900/40 flex flex-col overflow-hidden transition-colors hover:border-zinc-700/60">
+        <div className="p-5 border-b border-zinc-800/60 bg-zinc-900/50 space-y-2">
+          <div className="flex items-start justify-between gap-4">
+            <Input
+              value={channelName}
+              placeholder="Channel name"
+              aria-label={`Channel name ${index + 1}`}
+              spellCheck={false}
+              onChange={(event) => onChannelNameChange(event.currentTarget.value)}
+              className={cn(
+                "h-7 min-h-0 rounded-none border-0 bg-transparent p-0 text-base font-semibold text-zinc-100 shadow-none",
+                "placeholder:text-zinc-500 focus-visible:ring-0 focus-visible:ring-offset-0",
+              )}
             />
-            {channel?.inlineMuted && <div className="absolute inset-0 bg-rose-500/50 mix-blend-overlay" />}
+            <div className="flex items-center gap-2 shrink-0">
+              {!hasCalibration && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="mt-0.5 w-2 h-2 rounded-full bg-amber-500" />
+                  </TooltipTrigger>
+                  <TooltipContent>Needs calibration</TooltipContent>
+                </Tooltip>
+              )}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="inline-flex">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-7 rounded-md border-zinc-700 bg-zinc-900/80 p-0 text-zinc-300 hover:text-zinc-100 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                      disabled={!canRecalibrate}
+                      onClick={onRecalibrate}
+                      aria-label={hasCalibration ? "Recalibrate channel" : "Calibrate channel"}
+                    >
+                      <Gauge className="h-3.5 w-3.5" />
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {hasCalibration ? "Recalibrate channel" : "Calibrate channel"}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
+          <p className="text-xs text-zinc-500">{fallbackChannelName}</p>
         </div>
 
-        <div className="space-y-3 flex-1">
-          <h4 className="text-xs font-medium tracking-wide uppercase text-zinc-500">Assigned Targets</h4>
-          <div className="space-y-2">
-            {targets.length === 0 ? (
-              <div className="px-4 py-6 border border-dashed border-zinc-800 rounded-xl flex items-center justify-center">
-                <p className="text-xs text-zinc-500">Unassigned</p>
-              </div>
-            ) : (
-              visibleTargets.map(({ target, originalIndex }) => (
-                <div
-                  key={`${target.kind}-${target.name}-${originalIndex}`}
-                  className="flex items-center justify-between p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/30 group"
-                >
-                  <div className="flex items-center gap-3 overflow-hidden">
-                    <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-                      <TargetIcon target={target} catalog={catalog} />
-                    </div>
-                    <span className="text-sm text-zinc-300 truncate font-medium">
-                      {target.kind === "monitor"
-                        ? catalog.monitorDevices.find((device) => device.id === target.name)?.name ??
-                          "Display"
-                        : audioTargetLabel(target)}
-                    </span>
-                  </div>
-                  <button
-                    onClick={() =>
-                      onTargetsChange(targets.filter((_, idx) => idx !== originalIndex))
-                    }
-                    className="p-1.5 text-zinc-600 hover:text-rose-400 transition-colors opacity-0 group-hover:opacity-100"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+        <div className="p-5 flex-1 flex flex-col gap-6">
+          <div className="flex flex-col gap-2">
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-zinc-400 font-medium tracking-wide uppercase">Output Level</span>
+              <span className="text-indigo-400 font-mono">{Math.round((channel?.level ?? 0) * 100)}%</span>
+            </div>
+            <div className="h-2 rounded-full bg-zinc-950 overflow-hidden relative">
+              <div
+                className="absolute top-0 left-0 h-full bg-indigo-500 transition-all duration-75 ease-out"
+                style={{ width: `${(channel?.smoothedLevel ?? 0) * 100}%` }}
+              />
+              {channel?.inlineMuted && <div className="absolute inset-0 bg-rose-500/50 mix-blend-overlay" />}
+            </div>
+          </div>
+
+          <div className="space-y-3 flex-1">
+            <h4 className="text-xs font-medium tracking-wide uppercase text-zinc-500">Assigned Targets</h4>
+            <div className="space-y-2">
+              {targets.length === 0 ? (
+                <div className="px-4 py-6 border border-dashed border-zinc-800 rounded-xl flex items-center justify-center">
+                  <p className="text-xs text-zinc-500">Unassigned</p>
                 </div>
-              ))
-            )}
-            {collapsibleTargets && (
-              <button
-                type="button"
-                onClick={() => setShowAllTargets((current) => !current)}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/20 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-200 transition-colors flex items-center justify-center"
-                title={showAllTargets ? "Show less" : "Show all"}
-                aria-label={
-                  showAllTargets ? "Show less assigned targets" : "Show all assigned targets"
-                }
-              >
-                {showAllTargets ? "Show less" : `Show all (${indexedTargets.length})`}
-              </button>
-            )}
+              ) : (
+                visibleTargets.map(({ target, originalIndex }) => (
+                  <div
+                    key={`${target.kind}-${target.name}-${originalIndex}`}
+                    className="flex items-center justify-between p-2.5 rounded-xl border border-zinc-800 bg-zinc-950/30 group"
+                  >
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+                        <TargetIcon target={target} catalog={catalog} />
+                      </div>
+                      <span className="text-sm text-zinc-300 truncate font-medium">
+                        {target.kind === "monitor"
+                          ? catalog.monitorDevices.find((device) => device.id === target.name)?.name ??
+                            "Display"
+                          : audioTargetLabel(target)}
+                      </span>
+                    </div>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          onClick={() =>
+                            onTargetsChange(targets.filter((_, idx) => idx !== originalIndex))
+                          }
+                          className="p-1.5 text-zinc-600 hover:text-rose-400 transition-colors transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                          aria-label={`Remove target ${audioTargetLabel(target)}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent>Remove target</TooltipContent>
+                    </Tooltip>
+                  </div>
+                ))
+              )}
+              {collapsibleTargets && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTargets((current) => !current)}
+                      className="w-full rounded-xl border border-zinc-800 bg-zinc-950/20 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-200 transition-colors flex items-center justify-center"
+                      aria-label={
+                        showAllTargets ? "Show less assigned targets" : "Show all assigned targets"
+                      }
+                    >
+                      {showAllTargets ? "Show less" : `Show all (${indexedTargets.length})`}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>{showAllTargets ? "Show less" : "Show all"}</TooltipContent>
+                </Tooltip>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="p-4 bg-zinc-950/50 border-t border-zinc-800/60">
-        <div className="flex gap-2">
-          <Select value={kind} onValueChange={(value) => setKind(value as AudioTargetKind)}>
-            <SelectTrigger className="w-40 shrink-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
-              {TARGET_KIND_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value} className="text-xs">
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="p-4 bg-zinc-950/50 border-t border-zinc-800/60">
+          <div className="flex gap-2">
+            <Select value={kind} onValueChange={(value) => setKind(value as AudioTargetKind)}>
+              <SelectTrigger className="w-40 shrink-0 bg-zinc-900 border-zinc-800 text-zinc-300 text-xs h-9">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="bg-zinc-900 border-zinc-800 text-zinc-300">
+                {TARGET_KIND_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value} className="text-xs">
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-          <div className="flex-1 min-w-0 flex gap-2">
-            {kind === "process" ? (
-              <ProcessTargetSelect
-                loadingCatalog={loadingCatalog}
-                name={name}
-                selectedProcess={selectedProcess}
-                availableProcesses={availableProcesses}
-                onNameChange={setName}
-                onOpenChange={setIsProcessSelectOpen}
-              />
-            ) : kind === "input_device" || kind === "output_device" ? (
-              <DeviceTargetSelect
-                name={name}
-                onNameChange={setName}
-                items={kind === "input_device" ? catalog.inputDevices : catalog.outputDevices}
-                placeholder="Device..."
-                emptyLabel="Select device"
-                getValue={(item) => item.name}
-              />
-            ) : kind === "monitor" ? (
-              <DeviceTargetSelect
-                name={name}
-                onNameChange={setName}
-                items={catalog.monitorDevices}
-                placeholder="Display..."
-                emptyLabel="Select display"
-                getValue={(item) => item.id}
-              />
-            ) : (
-              <Input
-                className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-500 text-xs h-9"
-                value={kind}
-                disabled
-              />
-            )}
-
-            {kind === "process" && (
-              <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".exe"
-                  className="hidden"
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    if (file) {
-                      setKind("process");
-                      setName(file.name.toLowerCase());
-                    }
-                  }}
+            <div className="flex-1 min-w-0 flex gap-2">
+              {kind === "process" ? (
+                <ProcessTargetSelect
+                  loadingCatalog={loadingCatalog}
+                  name={name}
+                  selectedProcess={selectedProcess}
+                  availableProcesses={availableProcesses}
+                  onNameChange={setName}
+                  onOpenChange={setIsProcessSelectOpen}
                 />
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="h-9 w-9 bg-zinc-900 border-zinc-800 shrink-0"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Browse .exe"
-                >
-                  <Upload className="w-4 h-4 text-zinc-400" />
-                </Button>
-              </>
-            )}
-            <Button
-              size="icon"
-              className="h-9 w-9 bg-indigo-500 hover:bg-indigo-400 text-white shrink-0"
-              onClick={addTarget}
-              disabled={!canAdd}
-            >
-              +
-            </Button>
+              ) : kind === "input_device" || kind === "output_device" ? (
+                <DeviceTargetSelect
+                  name={name}
+                  onNameChange={setName}
+                  items={kind === "input_device" ? catalog.inputDevices : catalog.outputDevices}
+                  placeholder="Device..."
+                  emptyLabel="Select device"
+                  getValue={(item) => item.name}
+                />
+              ) : kind === "monitor" ? (
+                <DeviceTargetSelect
+                  name={name}
+                  onNameChange={setName}
+                  items={catalog.monitorDevices}
+                  placeholder="Display..."
+                  emptyLabel="Select display"
+                  getValue={(item) => item.id}
+                />
+              ) : (
+                <Input
+                  className="flex-1 bg-zinc-900 border-zinc-800 text-zinc-500 text-xs h-9"
+                  value={kind}
+                  disabled
+                />
+              )}
+
+              {kind === "process" && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".exe"
+                    className="hidden"
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      if (file) {
+                        setKind("process");
+                        setName(file.name.toLowerCase());
+                      }
+                    }}
+                  />
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-9 w-9 bg-zinc-900 border-zinc-800 shrink-0"
+                        onClick={() => fileInputRef.current?.click()}
+                        aria-label="Browse executable file"
+                      >
+                        <Upload className="w-4 h-4 text-zinc-400" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Browse .exe</TooltipContent>
+                  </Tooltip>
+                </>
+              )}
+              <Button
+                size="icon"
+                className="h-9 w-9 bg-indigo-500 hover:bg-indigo-400 text-white shrink-0"
+                onClick={addTarget}
+                disabled={!canAdd}
+              >
+                +
+              </Button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
 }
