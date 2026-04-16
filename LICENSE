@@ -1,16 +1,24 @@
-MIT License
+Deej UI Non-Commercial License
 
 Copyright (c) 2026 przxmus
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+of this software and associated documentation files (the "Software"), to use,
+copy, modify, merge, publish, distribute, and create derivative works of the
+Software, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. The Software and any derivative works may be used only for non-commercial
+   purposes.
+2. You may not sell, lease, license, sublicense, rent, or otherwise
+   commercially exploit the Software or any derivative works.
+3. You may not include the Software or derivative works in a paid product,
+   paid service, subscription, bundle, or other commercial offering.
+4. You must keep this license notice with any copy or substantial portion of
+   the Software.
+
+For the purposes of this license, "commercial" means using the Software to
+generate revenue, to support a paid offering, or to obtain any financial or
+business advantage.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
