@@ -1,18 +1,26 @@
 #![cfg(windows)]
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
 use windows::core::HRESULT;
 use windows::core::{Error as WinError, Interface, BOOL, PWSTR};
 use windows::Win32::Devices::Display::{
-    DestroyPhysicalMonitor, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
-    GetPhysicalMonitorsFromHMONITOR, SetMonitorBrightness, PHYSICAL_MONITOR,
+    DestroyPhysicalMonitor, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
+    GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
+    QueryDisplayConfig, SetMonitorBrightness, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+    DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+    DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, PHYSICAL_MONITOR,
+    QDC_ONLY_ACTIVE_PATHS,
 };
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, LPARAM, RECT, RPC_E_CHANGED_MODE, S_OK};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+use windows::Win32::Foundation::{
+    CloseHandle, HANDLE, LPARAM, RECT, RPC_E_CHANGED_MODE, S_OK, WIN32_ERROR,
+};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
+};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
     eCapture, eMultimedia, eRender, IAudioSessionControl, IAudioSessionControl2,
@@ -351,6 +359,7 @@ impl AudioBackend for WindowsAudioBackend {
     }
 
     fn list_monitors(&self) -> AudioBackendResult<Vec<MonitorDevice>> {
+        let friendly_names = display_friendly_names_by_gdi_device();
         let mut monitors = Vec::new();
         for_each_physical_monitor(|hmonitor, index, monitor| {
             let mut min = 0u32;
@@ -365,7 +374,11 @@ impl AudioBackend for WindowsAudioBackend {
             }
 
             let id = monitor_identifier(hmonitor, index);
-            let name = physical_monitor_description(monitor);
+            let fallback = physical_monitor_description(monitor);
+            let name = monitor_gdi_device_name(hmonitor)
+                .and_then(|gdi_name| friendly_names.get(&gdi_name.to_ascii_lowercase()).cloned())
+                .filter(|friendly| !is_generic_monitor_name(friendly))
+                .unwrap_or(fallback);
             monitors.push(MonitorDevice { id, name });
             Ok(())
         })?;
@@ -500,6 +513,97 @@ fn cleanup_physical_monitors(monitors: &[PHYSICAL_MONITOR]) {
 
 fn monitor_identifier(hmonitor: HMONITOR, index: usize) -> String {
     format!("hmonitor:{:x}:{index}", hmonitor.0 as usize)
+}
+
+fn monitor_gdi_device_name(hmonitor: HMONITOR) -> Option<String> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    let ok = unsafe { GetMonitorInfoW(hmonitor, &mut info as *mut _ as *mut _) }.as_bool();
+    if !ok {
+        return None;
+    }
+    let name = utf16z_to_string(&info.szDevice);
+    if name.trim().is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+fn display_friendly_names_by_gdi_device() -> HashMap<String, String> {
+    let mut path_count = 0u32;
+    let mut mode_count = 0u32;
+    let status = unsafe {
+        GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count)
+    };
+    if status != WIN32_ERROR(0) || path_count == 0 {
+        return HashMap::new();
+    }
+
+    let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count as usize];
+    let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); mode_count as usize];
+    let status = unsafe {
+        QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &mut path_count,
+            paths.as_mut_ptr(),
+            &mut mode_count,
+            modes.as_mut_ptr(),
+            None,
+        )
+    };
+    if status != WIN32_ERROR(0) {
+        return HashMap::new();
+    }
+    paths.truncate(path_count as usize);
+
+    let mut friendly_by_gdi = HashMap::new();
+    for path in paths {
+        let mut source_name = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
+        source_name.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        source_name.header.size = std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
+        source_name.header.adapterId = path.sourceInfo.adapterId;
+        source_name.header.id = path.sourceInfo.id;
+        let source_status = unsafe { DisplayConfigGetDeviceInfo(&mut source_name.header) };
+        if source_status != 0 {
+            continue;
+        }
+
+        let mut target_name = DISPLAYCONFIG_TARGET_DEVICE_NAME::default();
+        target_name.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+        target_name.header.size = std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32;
+        target_name.header.adapterId = path.targetInfo.adapterId;
+        target_name.header.id = path.targetInfo.id;
+        let target_status = unsafe { DisplayConfigGetDeviceInfo(&mut target_name.header) };
+        if target_status != 0 {
+            continue;
+        }
+
+        let gdi_name = utf16z_to_string(&source_name.viewGdiDeviceName);
+        let friendly_name = utf16z_to_string(&target_name.monitorFriendlyDeviceName);
+        if gdi_name.trim().is_empty() || friendly_name.trim().is_empty() {
+            continue;
+        }
+        friendly_by_gdi.insert(gdi_name.to_ascii_lowercase(), friendly_name);
+    }
+
+    friendly_by_gdi
+}
+
+fn utf16z_to_string(buffer: &[u16]) -> String {
+    let end = buffer
+        .iter()
+        .position(|ch| *ch == 0)
+        .unwrap_or(buffer.len());
+    String::from_utf16_lossy(&buffer[..end]).trim().to_string()
+}
+
+fn is_generic_monitor_name(value: &str) -> bool {
+    let normalized = value.trim().to_ascii_lowercase();
+    normalized.is_empty()
+        || normalized == "generic monitor"
+        || normalized == "generic pnp monitor"
+        || normalized == "monitor"
 }
 
 fn physical_monitor_description(monitor: &PHYSICAL_MONITOR) -> String {
