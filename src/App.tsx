@@ -448,7 +448,6 @@ export default function App() {
 
           <UpdatePanel
             state={appUpdate}
-            onCheck={() => void checkForUpdates(false)}
             onInstall={() => void installUpdate()}
           />
           
@@ -651,27 +650,18 @@ export default function App() {
   );
 }
 
-function UpdatePanel({ state, onCheck, onInstall }: { state: AppUpdateState; onCheck: () => void; onInstall: () => void }) {
+function UpdatePanel({ state, onInstall }: { state: AppUpdateState; onInstall: () => void }) {
   const progress = state.contentLength && state.contentLength > 0
     ? Math.min(100, Math.round((state.downloadedBytes / state.contentLength) * 100))
     : null;
 
-  if (!state.available && !state.error) {
-    return (
-      <button
-        type="button"
-        onClick={onCheck}
-        disabled={state.checking}
-        className="w-full rounded-lg border border-zinc-800 bg-zinc-950/30 px-3 py-2 text-left text-xs text-zinc-500 hover:text-zinc-300 disabled:opacity-60"
-      >
-        {state.checking ? "Checking for updates..." : "Check for updates"}
-      </button>
-    );
+  if (!state.available) {
+    return null;
   }
 
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-950/30 p-3 space-y-3">
-      {state.available ? (
+      {state.available && (
         <>
           <div className="space-y-1">
             <p className="text-xs font-medium text-emerald-400">Update available</p>
@@ -686,22 +676,17 @@ function UpdatePanel({ state, onCheck, onInstall }: { state: AppUpdateState; onC
             </div>
           )}
           <Button
-            className="w-full bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-300 border border-emerald-500/20"
-            variant="ghost"
+            className="w-full bg-indigo-500 text-white hover:bg-indigo-400 shadow-lg shadow-indigo-500/20"
+            variant="default"
             disabled={state.installing}
             onClick={onInstall}
           >
-            {state.installing ? "Updating..." : "Update now"}
+            {state.installing ? "Updating..." : "Install update"}
           </Button>
+          {state.error && (
+            <p className="text-[11px] text-rose-400">{state.error}</p>
+          )}
         </>
-      ) : (
-        <div className="space-y-2">
-          <p className="text-xs text-rose-400">Update check failed</p>
-          <p className="text-[11px] text-zinc-500 line-clamp-3">{state.error}</p>
-          <button type="button" onClick={onCheck} className="text-xs text-zinc-300 hover:text-white">
-            Try again
-          </button>
-        </div>
       )}
     </div>
   );
