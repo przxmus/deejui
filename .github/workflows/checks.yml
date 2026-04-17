@@ -16,7 +16,7 @@ jobs:
       rust: ${{ steps.filter.outputs.rust }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
 
       - name: Detect changes
         id: filter
@@ -43,16 +43,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
           node-version: 20
-          cache: npm
+          package-manager-cache: false
+
+      - name: Get npm cache directory
+        id: npm_cache_dir
+        shell: bash
+        run: echo "dir=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore npm cache
+        id: npm_cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ steps.npm_cache_dir.outputs.dir }}
+          key: npm-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-node20-
+            npm-${{ runner.os }}-
 
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Save npm cache
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.npm_cache_dir.outputs.dir }}
+          key: ${{ steps.npm_cache.outputs.cache-primary-key }}
 
       - name: Typecheck
         run: npm run typecheck
@@ -67,6 +89,8 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_INCREMENTAL: 0
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
       RUSTFLAGS: -C debuginfo=0
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
@@ -75,17 +99,22 @@ jobs:
         working-directory: src-tauri
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
 
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
       - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2.9.0
+        uses: Swatinem/rust-cache@v2
         with:
+          shared-key: windows-checks-rust-v1
           workspaces: src-tauri -> target
+          cache-on-failure: true
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -95,3 +124,7 @@ jobs:
 
       - name: Test
         run: cargo nextest run --locked --all-targets
+
+      - name: Show sccache stats
+        if: always()
+        run: sccache --show-stats
