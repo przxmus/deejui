@@ -1,7 +1,7 @@
 {
   "name": "deejui-app",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Very fast, ultra lightweight deej-style controller app for Windows: audio and more (including display brightness).",
   "author": "przxmus <przxmus@icloud.com>",
   "license": "Non-commercial",
