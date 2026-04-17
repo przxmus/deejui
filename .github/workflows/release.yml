@@ -26,15 +26,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare:
-    name: Prepare release
+  release:
+    name: Release Windows installer
     runs-on: windows-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
+    env:
+      CI: true
+      CARGO_INCREMENTAL: 0
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -42,18 +44,48 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 20
-          cache: npm
+          package-manager-cache: false
+
+      - name: Get npm cache directory
+        id: npm_cache_dir
+        shell: pwsh
+        run: |
+          $dir = npm config get cache
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+
+      - name: Restore npm cache
+        id: npm_cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ steps.npm_cache_dir.outputs.dir }}
+          key: npm-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-node20-
+            npm-${{ runner.os }}-
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2.9.0
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
         with:
+          shared-key: windows-tauri-release-v1
           workspaces: src-tauri -> target
+          cache-on-failure: true
 
       - name: Install dependencies
-        run: npm ci
+        shell: pwsh
+        run: npm ci --prefer-offline
+
+      - name: Save npm cache
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ steps.npm_cache_dir.outputs.dir }}
+          key: ${{ steps.npm_cache.outputs.cache-primary-key }}
 
       - name: Bump version
         id: version
@@ -63,58 +95,31 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=v$version" >> $env:GITHUB_OUTPUT
 
-      - name: Sync Cargo.lock for bumped manifest
-        run: cargo check --manifest-path src-tauri/Cargo.toml
+      - name: Refresh Cargo.lock without building
+        shell: pwsh
+        run: |
+          cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 | Out-Null
 
-      - name: Commit and tag version
+      - name: Commit release bump
+        id: commit
         shell: pwsh
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
           git commit -m "chore(release): ${{ steps.version.outputs.tag }}"
-          git tag "${{ steps.version.outputs.tag }}"
+          "sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+
+      - name: Push version bump
+        shell: pwsh
+        run: |
           git push origin HEAD:${{ github.ref_name }}
-          git push origin "${{ steps.version.outputs.tag }}"
-
-  build:
-    name: Build Windows release
-    needs: prepare
-    runs-on: windows-latest
-    env:
-      CARGO_INCREMENTAL: 0
-      RUSTFLAGS: -C debuginfo=0
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          ref: refs/tags/${{ needs.prepare.outputs.tag }}
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 20
-          cache: npm
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: Swatinem/rust-cache@v2.9.0
-        with:
-          workspaces: src-tauri -> target
-
-      - name: Install dependencies
-        run: npm ci
 
       - name: Generate release notes
         id: notes
         shell: pwsh
         run: |
-          node scripts/generate-release-notes.mjs "${{ needs.prepare.outputs.version }}" | Out-File -FilePath release-notes.md -Encoding utf8
+          node scripts/generate-release-notes.mjs "${{ steps.version.outputs.version }}" | Out-File -FilePath release-notes.md -Encoding utf8
           "body<<RELEASE_NOTES" >> $env:GITHUB_OUTPUT
           Get-Content release-notes.md >> $env:GITHUB_OUTPUT
           "RELEASE_NOTES" >> $env:GITHUB_OUTPUT
@@ -169,11 +174,18 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ steps.signing_key.outputs.private_key_base64 }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ needs.prepare.outputs.tag }}
-          releaseName: Deej UI ${{ needs.prepare.outputs.tag }}
+          tagName: ${{ steps.version.outputs.tag }}
+          releaseCommitish: ${{ steps.commit.outputs.sha }}
+          releaseName: Deej UI ${{ steps.version.outputs.tag }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: --bundles nsis -- --locked
+
+      - name: Show sccache stats
+        if: always()
+        shell: pwsh
+        run: |
+          sccache --show-stats
