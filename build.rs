@@ -34,6 +34,8 @@ fn main() {
             println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}.dll");
         }
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
+        // Test builds do not use all of them; that is fine.
+        println!("cargo:rustc-link-arg-bins=/IGNORE:4199");
     }
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

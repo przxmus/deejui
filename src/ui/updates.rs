@@ -63,7 +63,10 @@ impl Updater {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let check = cx.spawn(async move |this, cx| {
             loop {
-                match cx.background_spawn(async { find_update() }).await {
+                match cx
+                    .background_spawn(async { find_update(env!("CARGO_PKG_VERSION")) })
+                    .await
+                {
                     Ok(release) => {
                         let update = this.update(cx, |this, cx| {
                             if this.progress.is_none() {
@@ -194,10 +197,10 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-fn find_update() -> Result<Option<Release>> {
+fn find_update(current: &str) -> Result<Option<Release>> {
     let mut response = agent().get(format!("{RELEASES}{FEED}")).call()?;
     let feed: Feed = serde_json::from_str(&response.body_mut().read_to_string()?)?;
-    parse_feed(feed, env!("CARGO_PKG_VERSION"))
+    parse_feed(feed, current)
 }
 
 fn parse_feed(mut feed: Feed, current: &str) -> Result<Option<Release>> {
@@ -316,5 +319,15 @@ mod tests {
         // The real signature of the 1.1.1 installer, on other data.
         let signature = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTnFlaFowZjB3MVRHaW9NRnJvMzFxZnh4aG05cW05YWl4MGZmRTU4NDAzNURKN1Q5ZWQ3bnVYd1YvdGJBRHVLMUkwWHhPaVVha1hBWmNUQnlPVGxFSlE3c1dQUWN1ZVFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzc2MzU2NTY0CWZpbGU6RGVlaiBVSV8xLjEuMV94NjQtc2V0dXAuZXhlCmJQdjhNOFBGQWJ6bUdZUGQyTTRUYVdoSnA2WWlvZCs3NnZuOHAyKzlpQ3ozcTNoRndjcUMwcEJsN0FZSzZHTnY2WkpabVJNeG9iV2lsR2l1NzZPSEJBPT0K";
         assert!(verify(b"not the installer", signature, PUBLIC_KEY).is_err());
+    }
+
+    /// The whole path, against the latest real release.
+    #[test]
+    #[ignore = "downloads a release from GitHub"]
+    fn downloads_and_verifies_the_latest_release() {
+        let release = find_update("0.0.1").unwrap().expect("a published release");
+        let installer = download(&release, &AtomicU8::new(0)).unwrap();
+        assert!(fs::metadata(&installer).unwrap().len() > 1_000_000);
+        fs::remove_dir_all(installer.parent().unwrap()).unwrap();
     }
 }

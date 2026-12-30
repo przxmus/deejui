@@ -25,167 +25,75 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
   release:
     name: Release Windows installer
     runs-on: windows-latest
     env:
-      CI: true
       CARGO_INCREMENTAL: 0
-      RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 20
-          package-manager-cache: false
-
-      - name: Get npm cache directory
-        id: npm_cache_dir
-        shell: pwsh
-        run: |
-          $dir = npm config get cache
-          "dir=$dir" >> $env:GITHUB_OUTPUT
-
-      - name: Restore npm cache
-        id: npm_cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ steps.npm_cache_dir.outputs.dir }}
-          key: npm-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            npm-${{ runner.os }}-node20-
-            npm-${{ runner.os }}-
-
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
 
       - name: Restore Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: windows-tauri-release-v1
-          workspaces: src-tauri -> target
           cache-on-failure: true
 
-      - name: Install dependencies
-        shell: pwsh
-        run: npm ci --prefer-offline
-
-      - name: Save npm cache
-        if: always()
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ steps.npm_cache_dir.outputs.dir }}
-          key: ${{ steps.npm_cache.outputs.cache-primary-key }}
+      - name: Setup NSIS
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis --yes --no-progress
+          }
 
       - name: Bump version
         id: version
-        shell: pwsh
+        env:
+          BUMP: ${{ inputs.bump == 'custom' && inputs.custom_version || inputs.bump }}
         run: |
-          $version = node scripts/bump-version.mjs "${{ inputs.bump }}" "${{ inputs.custom_version }}"
-          "version=$version" >> $env:GITHUB_OUTPUT
+          $version = cargo xtask bump $env:BUMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo xtask notes $version | Out-File release-notes.md -Encoding utf8
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "tag=v$version" >> $env:GITHUB_OUTPUT
 
-      - name: Refresh Cargo.lock without building
-        shell: pwsh
-        run: |
-          cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 | Out-Null
+      - name: Build installer
+        run: cargo xtask installer
 
-      - name: Commit release bump
+      - name: Sign installer and write update feed
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: cargo xtask feed release-notes.md
+
+      - name: Commit and push version bump
         id: commit
-        shell: pwsh
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
-          git commit -m "chore(release): ${{ steps.version.outputs.tag }}"
+          git commit --message "chore(release): $env:TAG" -- Cargo.toml Cargo.lock
+          git push origin "HEAD:$env:BRANCH"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
 
-      - name: Push version bump
-        shell: pwsh
-        run: |
-          git push origin HEAD:${{ github.ref_name }}
-
-      - name: Generate release notes
-        id: notes
-        shell: pwsh
-        run: |
-          node scripts/generate-release-notes.mjs "${{ steps.version.outputs.version }}" | Out-File -FilePath release-notes.md -Encoding utf8
-          "body<<RELEASE_NOTES" >> $env:GITHUB_OUTPUT
-          Get-Content release-notes.md >> $env:GITHUB_OUTPUT
-          "RELEASE_NOTES" >> $env:GITHUB_OUTPUT
-
-      - name: Normalize updater signing key
-        id: signing_key
-        shell: pwsh
+      - name: Create draft release
         env:
-          RAW_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.commit.outputs.sha }}
         run: |
-          $key = $env:RAW_TAURI_SIGNING_PRIVATE_KEY
-          if ([string]::IsNullOrWhiteSpace($key)) {
-            throw "Missing TAURI_SIGNING_PRIVATE_KEY secret."
-          }
-
-          $key = $key.Trim()
-
-          if ($key -match '\\n') {
-            $key = $key -replace '\\n', "`n"
-          }
-
-          $base64Key = $null
-          try {
-            $decoded = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($key)).Trim()
-            if ($decoded -match '^untrusted comment:' -and $decoded -match "`nRW[0-9A-Za-z+/=]+") {
-              $base64Key = $key
-            }
-          } catch {
-            # Secret is not base64, treat it as raw key content.
-          }
-
-          if (-not $base64Key) {
-            # Fix secrets copied as a single line:
-            # "untrusted comment: ... RW...."
-            if ($key -match '^untrusted comment:[^\r\n]+\s+RW[0-9A-Za-z+/=]+$' -and $key -notmatch "`n") {
-              $key = $key -replace '^(.+?)\s+(RW[0-9A-Za-z+/=]+)$', "$1`n$2"
-            }
-
-            if ($key -notmatch '^untrusted comment:' -or $key -notmatch "`nRW[0-9A-Za-z+/=]+") {
-              throw "Invalid TAURI_SIGNING_PRIVATE_KEY format. Paste either base64 key or full key file content from tauri signer."
-            }
-
-            $base64Key = [System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($key))
-          }
-
-          "private_key_base64=$base64Key" >> $env:GITHUB_OUTPUT
-
-      - name: Build installer and create draft release
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ steps.signing_key.outputs.private_key_base64 }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ steps.version.outputs.tag }}
-          releaseCommitish: ${{ steps.commit.outputs.sha }}
-          releaseName: Deej UI ${{ steps.version.outputs.tag }}
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: true
-          prerelease: false
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
-          args: --bundles nsis -- --locked
-
-      - name: Show sccache stats
-        if: always()
-        shell: pwsh
-        run: |
-          sccache --show-stats
+          $installer = Get-Item target/installer/*-setup.exe
+          gh release create $env:TAG $installer target/installer/latest.json `
+            --draft --target $env:SHA --title "Deej UI $env:TAG" --notes-file release-notes.md

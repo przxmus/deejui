@@ -1,7 +1,7 @@
 # Deej UI
 
 <p align="center">
-  <img src="public/logo.svg" alt="Deej UI logo" width="96" height="96" />
+  <img src="assets/logo.svg" alt="Deej UI logo" width="96" height="96" />
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
   <img alt="License" src="https://img.shields.io/badge/license-Non--commercial-blue" />
 </p>
 
-Deej UI turns a physical slider board into an easy Windows control surface. It keeps your setup in one place, stays out of the way in the tray, and responds quickly because the core is built in Rust.
+Deej UI turns a physical slider board into an easy Windows control surface. It keeps your setup in one place, stays out of the way in the tray, and responds quickly. It is written entirely in Rust, with a [GPUI](https://www.gpui.rs) interface. In the tray it takes about 3 MB of memory.
 
 ## Preview
 
@@ -27,7 +27,8 @@ Deej UI turns a physical slider board into an easy Windows control surface. It k
 - Assign channels to display brightness targets, not only audio.
 - Keep separate channel names, mappings, calibration, and mute state for a cleaner setup.
 - Use tray-first behavior so the app does not get in your way during daily use.
-- Get fast response and a lightweight feel thanks to the Rust backend.
+- Forget about reconnecting: the link comes back by itself after boot, sleep or a loose cable.
+- Pay for the window only while it is open. Closed to the tray, just a tiny background process remains.
 - Receive updates through GitHub Releases without manual reinstall steps.
 
 ## Who It's For
@@ -40,7 +41,7 @@ Anyone who is pissed off by the buggy original deej software but doesn’t want 
 2. Connect your controller.
 3. Pick the serial port and map your sliders.
 4. Calibrate the channels if needed.
-5. Optional: enable start on boot or hidden startup.
+5. Optional: set up launch on boot, hidden or with the window.
 
 ## Build Your Own
 
@@ -50,12 +51,16 @@ If you want to build your own deej mixer hardware, start here:
 
 ## For Developers
 
-```bash
-npm install
-npm run tauri dev
+You need Windows and the current stable [Rust](https://rustup.rs) with the MSVC toolchain.
+
+```powershell
+$env:DEEJUI_DATA_DIR = "$PWD\target\data"  # optional: separate settings
+cargo run
+cargo test --workspace
+cargo xtask installer                      # needs NSIS
 ```
 
-Project structure and maintenance rules: [docs/frontend-structure.md](docs/frontend-structure.md)
+How the code is laid out: [AGENTS.md](AGENTS.md)
 
 ## License
 
