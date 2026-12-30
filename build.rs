@@ -20,6 +20,22 @@ fn main() {
     let out = Path::new(&env::var("OUT_DIR").unwrap()).join("messages.rs");
     fs::write(out, generate_messages(&load_catalogs())).expect("write generated messages");
 
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // Only the window process draws. Loading these on first use keeps them
+        // out of the background process.
+        for dll in [
+            "d3d11",
+            "dxgi",
+            "dcomp",
+            "dwrite",
+            "dxva2",
+            "uiautomationcore",
+        ] {
+            println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}.dll");
+        }
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    }
+
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         winresource::WindowsResource::new()
             // GPUI loads the window icon from resource id 1.

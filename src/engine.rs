@@ -27,6 +27,10 @@ use crate::{
 const AUDIO_RETRY: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "frames are frequent and must not allocate"
+)]
 pub enum Event {
     /// From the link with the given generation.
     Frame(u32, Frame),

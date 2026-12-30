@@ -26,8 +26,11 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.105"
+base64 = "0.22"
+futures = { version = "0.3", default-features = false, features = ["std"] }
 gpui = { version = "0.3.0", default-features = false }
 gpui_platform = { version = "0.3.0", default-features = false }
+image = { version = "0.25.10", default-features = false }
 log = { version = "0.4", features = ["std"] }
 minisign-verify = "0.3.2"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -74,7 +77,6 @@ debug = "line-tables-only"
 debug = false
 
 [profile.release]
-codegen-units = 1
-lto = "fat"
+lto = "thin"
 panic = "abort"
 strip = true

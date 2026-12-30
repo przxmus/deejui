@@ -868,8 +868,11 @@ name = "deejui"
 version = "1.1.1"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "futures",
  "gpui",
  "gpui_platform",
+ "image",
  "log",
  "minisign-verify",
  "serde",

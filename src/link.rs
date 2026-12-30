@@ -203,13 +203,11 @@ impl Worker {
             .dtr_on_open(true)
             .open()
             .map_err(|err| match err.kind() {
-                serialport::ErrorKind::NoDevice => LinkError::PortMissing(port.clone()),
-                serialport::ErrorKind::Io(io::ErrorKind::NotFound) => {
-                    LinkError::PortMissing(port.clone())
-                }
-                serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) => {
+                // Also what a port held by another program is reported as.
+                serialport::ErrorKind::NoDevice if available_ports().contains(port) => {
                     LinkError::PortBusy(port.clone())
                 }
+                serialport::ErrorKind::NoDevice => LinkError::PortMissing(port.clone()),
                 _ => LinkError::Other(err.to_string()),
             })
     }

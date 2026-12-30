@@ -249,7 +249,7 @@ fn small_icon() -> HICON {
         let module = GetModuleHandleW(None).unwrap_or_default();
         LoadImageW(
             Some(module.into()),
-            PCWSTR(1 as *const u16),
+            PCWSTR(std::ptr::without_provenance(1)),
             IMAGE_ICON,
             width,
             height,
